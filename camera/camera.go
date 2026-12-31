@@ -369,7 +369,8 @@ const prompt = "You describe a camera picture for a home and office assistant th
 // module). Her tasks' models in order (token gemini models: gemini-4-hydrogen, then the Flash ones), its own setting's
 // first; one that refuses (busy, gone, no words) and the next is asked.
 // describe: the still in words, tried on one model after another. within: the whole call's time (her voice waits
-// for it: each model at most perModel, and none begun with under minLeft left); 0: no bound (security mode's).
+// for it: each model at most half of it and perModel, none begun with under minLeft left: hydrogen took all ten
+// seconds of the tablet's first photo, 2026-12-31); 0: no bound (security mode's).
 func (g *G) describe(file string, within time.Duration) (string, error) {
 	n, err := g.H.Token("gemini", valBuf[:])
 	if err != nil {
@@ -401,7 +402,7 @@ func (g *G) describe(file string, within time.Duration) (string, error) {
 				g.H.Log("gemini: no time left for " + m + " (her voice waits)")
 				break
 			}
-			each = min(each, left)
+			each = min(each, left, within/2) // never all of it: the next model has its turn
 		}
 		s, err := g.describeWith(m, key, file, each)
 		if err == nil {

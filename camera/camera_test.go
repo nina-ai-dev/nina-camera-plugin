@@ -12,20 +12,21 @@ import (
 // fake is Nina as the module sees her: a camera whose stills are named files, Gemini answering by a function, JSON
 // by path, its data folder a map, her clock set by the test.
 type fake struct {
-	t       *testing.T
-	files   map[string]string
-	present bool
-	changed int64
-	shots   int
-	scene   func() string  // what "Gemini" says of the next still
-	refuse  map[string]int // a model's refusal (its status)
-	asked   []string       // each Gemini request's head
-	told    []string
-	shown   string        // on her camera card (camera show)
-	slow    time.Duration // each Gemini call's time
-	env     map[string]string
-	now     time.Time
-	key     string
+	t        *testing.T
+	files    map[string]string
+	present  bool
+	changed  int64
+	shots    int
+	scene    func() string  // what "Gemini" says of the next still
+	refuse   map[string]int // a model's refusal (its status)
+	asked    []string       // each Gemini request's head
+	told     []string
+	shown    string        // on her camera card (camera show)
+	slow     time.Duration // each Gemini call's time
+	timeouts []string      // each Gemini call's Nina-Timeout
+	env      map[string]string
+	now      time.Time
+	key      string
 }
 
 func newFake(t *testing.T, cfg string) *fake {
@@ -43,6 +44,10 @@ func (f *fake) HTTP(req, out []byte) (int, int, error) {
 		return 0, 0, errors.New("its file " + file + ": none")
 	}
 	f.asked = append(f.asked, strings.SplitN(head, "\n", 2)[0])
+	if i := strings.Index(head, "Nina-Timeout: "); i >= 0 {
+		v, _, _ := strings.Cut(head[i+14:], "\n")
+		f.timeouts = append(f.timeouts, v)
+	}
 	f.now = f.now.Add(f.slow)
 	for m, st := range f.refuse {
 		if strings.Contains(head, "/models/"+m+":") {
@@ -310,7 +315,7 @@ func TestHerVoiceWaitsBounded(t *testing.T) {
 	f.refuse = map[string]int{"gemini-4-hydrogen": 504, "gemini-3.5-flash": 504, "gemini-3.8-flash": 504}
 	f.slow = 6 * time.Second
 	g := New(f)
-	if _, err := g.Tool("camera_scene", nil); err == nil || len(f.asked) != 2 {
+	if _, err := g.Tool("camera_scene", nil); err == nil || len(f.asked) != 2 || strings.Join(f.timeouts, " ") != "5 4" {
 		t.Fatalf("%v asked %v", err, f.asked)
 	}
 	f.asked = nil
