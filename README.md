@@ -11,6 +11,7 @@ anyone is. Only those words reach her.
 | `camera_scene` | what the camera sees now, in words; the still is removed at once | a read |
 | `camera_photo` | a photo kept in her album (`friends`, `visitors`, …), only after the person pictured said yes; a visitor's is named as their signed form (`visitor_form_<name>_<date>`) | a deed (add, record): admitted by her rules first |
 | `camera_security` | security mode on or off (a routine: everybody left the office) | guarding begun or ended |
+| `camera_forget` | a photo deleted from her album, when a person asks | a deed (remove, record) |
 | `camera_album` | the photos kept, newest first, each with what it shows in words | a read |
 
 **Security mode.** While it is on, when the motion watch (Nina Pocket's Sight, the same front camera) sees someone

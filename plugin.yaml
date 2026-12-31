@@ -8,7 +8,7 @@ name: camera
 kind: endpoints                 # no Metis domain of its own: tools her rules admit, her Gemini key, the device's camera
 category: skills/home
 targets: [android]              # the devices it is deployed on (nina-live market/targets.go): Nina Pocket's camera
-version: 0.1.3
+version: 0.1.4
 line: "the camera, when you allow it: she is told what it sees in words (never a picture, never a face); photos for her album with the person's yes; a security mode while everybody is away"
 module:                         # a WASM module in Nina's own process, on her contract (nina-live wasmplug/ABI.md;
   wasm: nina-camera.wasm        # cmd/nina-camera, package camera): host camera, Nina-Body-File, token gemini
@@ -24,6 +24,9 @@ module:                         # a WASM module in Nina's own process, on her co
     - name: camera_security
       description: "Security mode on or off (e.g. a routine when everybody has left the office, off when someone is back): while it is on, when the camera sees someone come, a photo goes to the album \"security\" and you are told what it shows."
       input_schema: {"type": "object", "properties": {"mode": {"type": "string", "enum": ["on", "off"]}}, "required": ["mode"]}
+    - name: camera_forget
+      description: "Delete a photo from your album, when a person asks you to (theirs, or one they do not want kept). file: its name as camera_album lists it."
+      input_schema: {"type": "object", "properties": {"file": {"type": "string"}}, "required": ["file"]}
     - name: camera_album
       description: "The photos kept in your album, newest first, each with what it shows in words (never the picture). album: one album only, or leave it out."
       input_schema: {"type": "object", "properties": {"album": {"type": "string"}}}

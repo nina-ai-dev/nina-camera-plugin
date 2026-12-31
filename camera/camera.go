@@ -173,6 +173,8 @@ func (g *G) Tool(name string, args []byte) (string, error) {
 		s, err = g.setSecurity(d.s("mode"))
 	case "camera_album":
 		s, err = g.album(d.s("album"))
+	case "camera_forget":
+		s, err = g.forget(d.s("file"))
 	default:
 		return "", errors.New("no tool " + name)
 	}
@@ -282,6 +284,25 @@ func (g *G) album(which string) (string, error) {
 		return "No photo kept yet", nil
 	}
 	return b.String(), nil
+}
+
+// forget: a photo deleted, the file and its line in her album (a person's "delete my photo": her rules admit it).
+func (g *G) forget(file string) (string, error) {
+	file = strings.TrimSpace(file)
+	lines := g.entries()
+	for i, l := range lines {
+		if f, _, _ := strings.Cut(l, "\t"); f == file {
+			if _, err := g.query("camera drop " + file); err != nil {
+				return "", err
+			}
+			lines = append(lines[:i], lines[i+1:]...)
+			if err := g.H.DataSet("album.idx", []byte(strings.Join(lines, "\n"))); err != nil {
+				return "", err
+			}
+			return "The photo " + file + " is deleted", nil
+		}
+	}
+	return "", errors.New("no photo " + file + " in her album (camera_album lists them)")
 }
 
 // index: a kept still's line in album.idx (file, album, when, scene); past maxAlbum the oldest go, a security still's

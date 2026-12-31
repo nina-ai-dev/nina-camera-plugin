@@ -255,3 +255,18 @@ func TestTheNextModelWhenOneRefuses(t *testing.T) {
 		t.Fatalf("all refused: %v", err)
 	}
 }
+
+func TestForget(t *testing.T) {
+	f := newFake(t, `{"camera": "on"}`)
+	g := New(f)
+	g.Tool("camera_photo", []byte(`{"album": "friends", "name": "Bo"}`))
+	if _, err := g.Tool("camera_forget", []byte(`{"file": "friends__Nope.jpg"}`)); err == nil {
+		t.Fatal("a photo not there deleted")
+	}
+	if s, err := g.Tool("camera_forget", []byte(`{"file": "friends__Bo.jpg"}`)); err != nil || !strings.Contains(s, "deleted") {
+		t.Fatalf("%q %v", s, err)
+	}
+	if _, ok := f.files["friends__Bo.jpg"]; ok || strings.Contains(f.files["album.idx"], "friends__Bo.jpg") {
+		t.Fatalf("still kept: %v", f.files)
+	}
+}

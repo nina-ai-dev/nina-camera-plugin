@@ -9,4 +9,5 @@ tools:
   camera_scene: {read: occupancy}             # who is there and the room, told in words
   camera_album: {read: photograph}
   camera_photo: {deed: add, class: record}     # a photograph: "add" applies to it once her ontology says so (Fable)
+  camera_forget: {deed: remove, class: record}  # a person's "delete my photo"
   camera_security: {class: guarding, by: mode, deeds: {"on": begin, "off": end}}
