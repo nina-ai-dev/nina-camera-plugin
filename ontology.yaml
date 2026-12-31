@@ -1,0 +1,12 @@
+# The camera tied to Nina's ontology (nina-narratives methodology/ONTOLOGY-FIRST.md; checked by ontology/providers.py).
+# A look in words keeps nothing: a read. A photo kept in her album is a record added, a deed her rules admit first
+# (nina-live app/adapter.go): the person pictured said yes, asked by her; never her own act alone. Security mode is
+# guarding begun or ended (the home's class: a routine's, or the person's).
+ontology: nina_ontology
+entities:
+  device: {class: device}       # the phone or tablet's camera
+tools:
+  camera_scene: read
+  camera_album: read
+  camera_photo: {deed: add, class: record}
+  camera_security: {class: guarding, by: mode, deeds: {"on": begin, "off": end}}

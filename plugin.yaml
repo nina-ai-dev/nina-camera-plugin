@@ -1,0 +1,34 @@
+# nina-camera-plugin: the device's camera for Nina, allowed by the person (its switch, off until turned on). Nina never
+# sees a picture: a still from the front camera goes to a Gemini model that tells the scene in words (how many people,
+# the place, what happens; never a face, never who), and only those words reach her. A still is kept only in her album:
+# a photo the person pictured said yes to (friends, visitors: a visitor's named as their signed form), or, in
+# security mode, who came while everybody was away (at most one every few minutes; the same scene again is not kept).
+# Its motion watch is Nina Pocket's Sight (the same front camera); her rules decide each photo (ontology.yaml).
+name: camera
+kind: endpoints                 # no Metis domain of its own: tools her rules admit, her Gemini key, the device's camera
+category: skills/home
+targets: [android]              # the devices it is deployed on (nina-live market/targets.go): Nina Pocket's camera
+version: 0.1.0
+line: "the camera, when you allow it: she is told what it sees in words (never a picture, never a face); photos for her album with the person's yes; a security mode while everybody is away"
+module:                         # a WASM module in Nina's own process, on her contract (nina-live wasmplug/ABI.md;
+  wasm: nina-camera.wasm        # cmd/nina-camera, package camera): host camera, Nina-Body-File, token gemini
+  mcp: true
+  signin: [gemini]              # her Gemini key (token gemini): the scene told in words
+  tools:
+    - name: camera_scene
+      description: "What the camera sees now, told in words: how many people and the scene (the place, the light, what happens). No picture is kept, and you never see one or anyone's face. Use it when you want to know who is around or what the room is like, e.g. after the motion watch saw someone."
+      input_schema: {"type": "object"}
+    - name: camera_photo
+      description: "Take a real photo and keep it in your album. Only after the person in front of the camera has said yes to it, asked by you in words (a visitor who signed the form, a friend): never without their yes. album: friends, visitors, family, office, or a word of your own; name: for a visitor, the name of their signed form (visitor_form_<name>_<date>), else leave it out."
+      input_schema: {"type": "object", "properties": {"album": {"type": "string"}, "name": {"type": "string"}}, "required": ["album"]}
+    - name: camera_security
+      description: "Security mode on or off (e.g. a routine when everybody has left the office, off when someone is back): while it is on, when the camera sees someone come, a photo goes to the album \"security\" and you are told what it shows."
+      input_schema: {"type": "object", "properties": {"mode": {"type": "string", "enum": ["on", "off"]}}, "required": ["mode"]}
+    - name: camera_album
+      description: "The photos kept in your album, newest first, each with what it shows in words (never the picture). album: one album only, or leave it out."
+      input_schema: {"type": "object", "properties": {"album": {"type": "string"}}}
+config:                         # her Settings' card for this plugin (strings; NINA_PLUGIN_CONFIG)
+  - {key: camera, label: "Nina may use the camera", kind: switch, default: "off", help: "off: she uses the camera for motion only; on: she may look (in words only) and take photos for her album with the person's yes"}
+  - {key: security, label: "Security mode", kind: switch, default: "off", help: "on: when the camera sees someone come, a photo goes to the album \"security\"; a routine can switch it too"}
+  - {key: security_every, label: "Security photos at most every (minutes)", kind: text, default: "10"}
+  - {key: model, label: "Gemini model", kind: text, default: "gemini-2.5-flash-lite", help: "the model that tells a picture in words (her Gemini key, its free tier)"}

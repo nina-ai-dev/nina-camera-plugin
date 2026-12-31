@@ -1,0 +1,234 @@
+package camera
+
+import (
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fake is Nina as the module sees her: a camera whose stills are named files, Gemini answering by a function, JSON
+// by path, its data folder a map, her clock set by the test.
+type fake struct {
+	t       *testing.T
+	files   map[string]string
+	present bool
+	changed int64
+	shots   int
+	scene   func() string // what "Gemini" says of the next still
+	asked   []string      // each Gemini request's head
+	told    []string
+	env     map[string]string
+	now     time.Time
+	key     string
+}
+
+func newFake(t *testing.T, cfg string) *fake {
+	return &fake{t: t, files: map[string]string{}, env: map[string]string{"NINA_PLUGIN_CONFIG": cfg}, key: "AIza-test",
+		now: time.Date(2026, 12, 31, 10, 0, 0, 0, time.FixedZone("EET", 7200)), scene: func() string { return "people: 0\nscene: an empty room" }}
+}
+
+func (f *fake) HTTP(req, out []byte) (int, int, error) {
+	head, body, _ := strings.Cut(string(req), "\n\n")
+	if !strings.Contains(head, "Nina-Body-File: ") || !strings.Contains(body, `"data":"{{file}}"`) || !strings.Contains(head, "x-goog-api-key: "+f.key) {
+		f.t.Errorf("a Gemini request without its still or key: %q", head)
+	}
+	file := head[strings.Index(head, "Nina-Body-File: ")+16:]
+	if _, ok := f.files[file]; !ok {
+		return 0, 0, errors.New("its file " + file + ": none")
+	}
+	f.asked = append(f.asked, strings.SplitN(head, "\n", 2)[0])
+	b, _ := json.Marshal(map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"parts": []any{map[string]any{"text": f.scene()}}}}}})
+	return 200, copy(out, b), nil
+}
+
+func (f *fake) JSON(d []byte, path string, out []byte) (int, error) {
+	var v any
+	if err := json.Unmarshal(d, &v); err != nil {
+		return 0, err
+	}
+	for _, p := range strings.Split(path, ".") {
+		switch x := v.(type) {
+		case map[string]any:
+			v = x[p]
+		case []any:
+			i, _ := strconv.Atoi(p)
+			if i >= len(x) {
+				return 0, errors.New("missing")
+			}
+			v = x[i]
+		default:
+			return 0, errors.New("missing")
+		}
+		if v == nil {
+			return 0, errors.New("missing")
+		}
+	}
+	if s, ok := v.(string); ok {
+		return copy(out, s), nil
+	}
+	b, _ := json.Marshal(v)
+	return copy(out, b), nil
+}
+
+func (f *fake) Token(spec string, out []byte) (int, error) {
+	if spec != "gemini" {
+		return 0, errors.New("no sign-in " + spec)
+	}
+	return copy(out, f.key), nil
+}
+
+func (f *fake) Query(qs string, out []byte) (int, error) {
+	a := strings.Fields(qs)
+	var b []byte
+	switch {
+	case qs == "camera":
+		b, _ = json.Marshal(map[string]any{"here": true, "present": f.present, "changed_at": f.changed})
+	case len(a) == 3 && a[1] == "shot":
+		f.shots++
+		f.files[a[2]] = "jpeg " + strconv.Itoa(f.shots)
+		b = obj("file", a[2])
+	case len(a) == 4 && a[1] == "keep":
+		f.files[a[3]] = f.files[a[2]]
+		delete(f.files, a[2])
+		b = obj("file", a[3])
+	case len(a) == 3 && a[1] == "drop":
+		delete(f.files, a[2])
+		b = obj("file", a[2])
+	default:
+		return 0, errors.New("no query " + qs)
+	}
+	return copy(out, b), nil
+}
+
+func (f *fake) DataGet(name string, out []byte) (int, error) { return copy(out, f.files[name]), nil }
+func (f *fake) DataSet(name string, in []byte) error         { f.files[name] = string(in); return nil }
+func (f *fake) Tell(action string, arg []byte) error {
+	f.told = append(f.told, action+" "+string(arg))
+	return nil
+}
+func (f *fake) Clock(out []byte) (int, error) {
+	return copy(out, f.now.Format(time.RFC3339)+" Europe/Bucharest"), nil
+}
+func (f *fake) Log(string)          {}
+func (f *fake) Env(k string) string { return f.env[k] }
+
+func TestOffUntilAllowed(t *testing.T) {
+	f := newFake(t, `{}`)
+	g := New(f)
+	g.Start()
+	for _, tool := range []string{"camera_scene", "camera_photo"} {
+		if _, err := g.Tool(tool, []byte(`{}`)); err == nil || !strings.Contains(err.Error(), "settings") {
+			t.Errorf("%s with the camera off: %v", tool, err)
+		}
+	}
+	if f.shots != 0 || !strings.Contains(strings.Join(f.told, "\n"), `"link":"unset"`) {
+		t.Fatalf("shots %d, told %v", f.shots, f.told)
+	}
+}
+
+func TestSceneKeepsNothing(t *testing.T) {
+	f := newFake(t, `{"camera": "on"}`)
+	f.scene = func() string { return "people: 1\nscene: a person at a desk, the lamp on" }
+	g := New(f)
+	s, err := g.Tool("camera_scene", []byte(`{}`))
+	if err != nil || !strings.Contains(s, "people: 1") || !strings.Contains(s, "no picture kept") {
+		t.Fatalf("%q %v", s, err)
+	}
+	if len(f.files) != 0 {
+		t.Fatalf("kept: %v", f.files)
+	}
+	if !strings.Contains(f.asked[0], "/v1beta/models/gemini-2.5-flash-lite:generateContent") {
+		t.Fatalf("asked %v", f.asked)
+	}
+}
+
+func TestPhotoInHerAlbum(t *testing.T) {
+	f := newFake(t, `{"camera": "on"}`)
+	g := New(f)
+	s, err := g.Tool("camera_photo", []byte(`{"album": "visitors", "name": "visitor_form_Ada_Example_2026-12-31"}`))
+	if err != nil || !strings.Contains(s, "visitors__visitor_form_Ada_Example_2026-12-31.jpg") {
+		t.Fatalf("%q %v", s, err)
+	}
+	if _, ok := f.files["visitors__visitor_form_Ada_Example_2026-12-31.jpg"]; !ok {
+		t.Fatalf("files %v", f.files)
+	}
+	s, _ = g.Tool("camera_photo", []byte(`{"album": "Friends!"}`))
+	if !strings.Contains(s, "Friends__2026-12-31_100000.jpg") {
+		t.Fatalf("by time: %q", s)
+	}
+	l, _ := g.Tool("camera_album", []byte(`{"album": "visitors"}`))
+	if !strings.Contains(l, "visitors: visitors__visitor_form_Ada_Example_2026-12-31.jpg (people: 0 scene: an empty room)") || strings.Contains(l, "Friends") {
+		t.Fatalf("album: %q", l)
+	}
+	if s, _ := g.Tool("camera_photo", []byte(`{"album": "../x", "name": "Ștefan Pop"}`)); !strings.Contains(s, "x__Stefan_Pop.jpg") {
+		t.Fatalf("names: %q", s)
+	}
+}
+
+func TestSecurityMode(t *testing.T) {
+	f := newFake(t, `{"camera": "on", "security_every": "5"}`)
+	g := New(f)
+	if s, err := g.Tool("camera_security", []byte(`{"mode": "on"}`)); err != nil || !strings.Contains(s, "on") || f.files["security"] != "on" {
+		t.Fatalf("%q %v", s, err)
+	}
+	tick := func(d time.Duration) { f.now = f.now.Add(d); g.Tick(f.now) }
+	tick(3 * time.Second) // nobody
+	if f.shots != 0 {
+		t.Fatal("a still with nobody there")
+	}
+	f.present, f.changed = true, f.now.UnixMilli()+1000
+	f.scene = func() string { return "people: 1\nscene: someone at the door" }
+	tick(3 * time.Second)
+	kept := func() (n int) {
+		for k := range f.files {
+			if strings.HasPrefix(k, "security__") {
+				n++
+			}
+		}
+		return
+	}
+	if f.shots != 1 || kept() != 1 || !strings.Contains(strings.Join(f.told, "\n"), "The camera saw someone come at 10:00 (security mode): people: 1 scene: someone at the door") {
+		t.Fatalf("shots %d kept %d told %v", f.shots, kept(), f.told)
+	}
+	tick(3 * time.Second) // the same arrival
+	f.changed += 60_000   // another, a minute later: within its 5 minutes
+	tick(time.Minute)
+	if f.shots != 1 {
+		t.Fatalf("shots %d: more than one in 5 minutes", f.shots)
+	}
+	f.changed = f.now.UnixMilli() + 10*60_000 // a new arrival after 10 minutes, the same scene: not kept
+	tick(10 * time.Minute)
+	if f.shots != 2 || kept() != 1 || f.files[newFile] != "" {
+		t.Fatalf("the same scene: shots %d kept %d", f.shots, kept())
+	}
+	f.scene = func() string { return "people: 2\nscene: two people, a bag on the table" }
+	f.changed = f.now.UnixMilli() + 6*60_000
+	tick(6 * time.Minute)
+	if f.shots != 3 || kept() != 2 {
+		t.Fatalf("a new scene: shots %d kept %d", f.shots, kept())
+	}
+	g.Tool("camera_security", []byte(`{"mode": "off"}`))
+	f.changed = f.now.UnixMilli() + 20*60_000
+	tick(20 * time.Minute)
+	if f.shots != 3 || New(f).security {
+		t.Fatal("security off: still watching")
+	}
+}
+
+func TestAlbumBounded(t *testing.T) {
+	f := newFake(t, `{"camera": "on"}`)
+	g := New(f)
+	for i := 0; i < maxAlbum+5; i++ {
+		g.index("security__"+strconv.Itoa(i)+".jpg", "security", f.now, "")
+		f.files["security__"+strconv.Itoa(i)+".jpg"] = "x"
+	}
+	if n := len(g.entries()); n != maxAlbum {
+		t.Fatalf("%d entries", n)
+	}
+	if _, ok := f.files["security__0.jpg"]; ok {
+		t.Fatal("the oldest still kept")
+	}
+}
