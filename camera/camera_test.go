@@ -36,7 +36,7 @@ func (f *fake) HTTP(req, out []byte) (int, int, error) {
 	if !strings.Contains(head, "Nina-Body-File: ") || !strings.Contains(body, `"data":"{{file}}"`) || !strings.Contains(head, "x-goog-api-key: "+f.key) {
 		f.t.Errorf("a Gemini request without its still or key: %q", head)
 	}
-	file := head[strings.Index(head, "Nina-Body-File: ")+16:]
+	file, _, _ := strings.Cut(head[strings.Index(head, "Nina-Body-File: ")+16:], "\n")
 	if _, ok := f.files[file]; !ok {
 		return 0, 0, errors.New("its file " + file + ": none")
 	}
