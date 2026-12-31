@@ -22,7 +22,7 @@ Stills stay in the plugin's own data folder on the device. Nothing is sent anywh
 
 ## Needs
 
-Nina Pocket with nina-live 22ddf07 or later: the host facility `camera`, a request's body from a data file
+Nina Pocket with nina-live 22ddf07 or later (Nina-Timeout: a later one; an older Nina ignores it): the host facility `camera`, a request's body from a data file
 (`Nina-Body-File`), her Gemini key and her tasks' models for plugins (`token gemini`, `token gemini models`), wasmplug/ABI.md.
 
 ## Build and test

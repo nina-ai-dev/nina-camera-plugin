@@ -368,6 +368,7 @@ func (g *G) describeWith(model, key, file string) (string, error) {
 		"x-goog-api-key: " + key,
 		"Content-Type: application/json",
 		"Nina-Body-File: " + file,
+		"Nina-Timeout: 15", // each model its share: a slow one must not take the call's whole time from the next
 	}, []byte(body))
 	if err != nil {
 		return "", errors.New("gemini: " + err.Error())
