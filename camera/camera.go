@@ -28,7 +28,7 @@ type G struct {
 	allowed  bool   // the person turned the camera on in its settings
 	security bool   // security mode on
 	every    time.Duration
-	model    string
+	model    string // its setting: a model tried before hers ("" none)
 
 	lastLook  time.Time // the motion watch last asked
 	handled   int64     // the motion watch's change already looked at (unix ms)
@@ -44,7 +44,7 @@ const (
 
 // New is the plugin, its settings read (NINA_PLUGIN_CONFIG: camera, security, security_every, model).
 func New(h Host) *G {
-	g := &G{H: h, every: 10 * time.Minute, model: "gemini-2.5-flash-lite"}
+	g := &G{H: h, every: 10 * time.Minute}
 	if c := h.Env("NINA_PLUGIN_CONFIG"); c != "" && c != "null" {
 		d := doc{h, []byte(c)}
 		g.allowed = yes(d.s("camera"))
@@ -321,21 +321,50 @@ const prompt = "You describe a camera picture for a home and office assistant th
 	"Never describe faces, facial features, skin, hair, age, body, clothing that could identify someone, or guess " +
 	"who anyone is. Say \"people: 0\" when nobody is visible."
 
-// describe: a still's scene in words, from Gemini (her key: token gemini; the still as its body, never in this module).
+// describe: a still's scene in words, from Gemini (her key: token gemini; the still as its body, never in this
+// module). Her tasks' models in order (token gemini models: gemini-4-hydrogen, then the Flash ones), its own setting's
+// first; one that refuses (busy, gone, no words) and the next is asked.
 func (g *G) describe(file string) (string, error) {
 	n, err := g.H.Token("gemini", valBuf[:])
 	if err != nil {
 		return "", err
 	}
 	key := string(valBuf[:n])
+	var models []string
+	if g.model != "" {
+		models = append(models, g.model)
+	}
+	if n, err := g.H.Token("gemini models", valBuf[:]); err == nil {
+		for _, m := range strings.Split(string(valBuf[:n]), ",") {
+			if m = strings.TrimSpace(m); m != "" && m != g.model {
+				models = append(models, m)
+			}
+		}
+	}
+	if len(models) == 0 {
+		models = []string{"gemini-3.5-flash"}
+	}
+	var last error
+	for _, m := range models {
+		s, err := g.describeWith(m, key, file)
+		if err == nil {
+			return s, nil
+		}
+		g.H.Log("gemini " + m + ": " + err.Error() + ": the next")
+		last = err
+	}
+	return "", last
+}
+
+func (g *G) describeWith(model, key, file string) (string, error) {
 	base := g.Gemini
 	if base == "" {
 		base = "https://generativelanguage.googleapis.com"
 	}
 	body := `{"contents":[{"parts":[{"text":` + string(q(nil, prompt)) + `},{"inline_data":{"mime_type":"image/jpeg","data":"{{file}}"}}]}],` +
-		`"generationConfig":{"temperature":0.2,"maxOutputTokens":200}}`
+		`"generationConfig":{"temperature":0.2,"maxOutputTokens":300}}`
 	status, b, err := g.get([]string{
-		"POST " + base + "/v1beta/models/" + g.model + ":generateContent",
+		"POST " + base + "/v1beta/models/" + model + ":generateContent",
 		"x-goog-api-key: " + key,
 		"Content-Type: application/json",
 		"Nina-Body-File: " + file,
@@ -349,7 +378,7 @@ func (g *G) describe(file string) (string, error) {
 	}
 	s := strings.TrimSpace(d.s("candidates.0.content.parts.0.text"))
 	if s == "" {
-		return "", errors.New("gemini: no words for the picture (" + d.s("candidates.0.finishReason") + ")")
+		return "", errors.New("gemini: no words for the picture (" + d.s("candidates.0.finishReason") + d.s("promptFeedback.blockReason") + ")")
 	}
 	return s, nil
 }

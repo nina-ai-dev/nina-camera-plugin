@@ -17,8 +17,9 @@ type fake struct {
 	present bool
 	changed int64
 	shots   int
-	scene   func() string // what "Gemini" says of the next still
-	asked   []string      // each Gemini request's head
+	scene   func() string  // what "Gemini" says of the next still
+	refuse  map[string]int // a model's refusal (its status)
+	asked   []string       // each Gemini request's head
 	told    []string
 	env     map[string]string
 	now     time.Time
@@ -40,6 +41,11 @@ func (f *fake) HTTP(req, out []byte) (int, int, error) {
 		return 0, 0, errors.New("its file " + file + ": none")
 	}
 	f.asked = append(f.asked, strings.SplitN(head, "\n", 2)[0])
+	for m, st := range f.refuse {
+		if strings.Contains(head, "/models/"+m+":") {
+			return st, copy(out, `{"error":{"message":"busy"}}`), nil
+		}
+	}
 	b, _ := json.Marshal(map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"parts": []any{map[string]any{"text": f.scene()}}}}}})
 	return 200, copy(out, b), nil
 }
@@ -74,6 +80,9 @@ func (f *fake) JSON(d []byte, path string, out []byte) (int, error) {
 }
 
 func (f *fake) Token(spec string, out []byte) (int, error) {
+	if spec == "gemini models" {
+		return copy(out, "gemini-4-hydrogen,gemini-3.5-flash,gemini-3.8-flash"), nil
+	}
 	if spec != "gemini" {
 		return 0, errors.New("no sign-in " + spec)
 	}
@@ -140,7 +149,7 @@ func TestSceneKeepsNothing(t *testing.T) {
 	if len(f.files) != 0 {
 		t.Fatalf("kept: %v", f.files)
 	}
-	if !strings.Contains(f.asked[0], "/v1beta/models/gemini-2.5-flash-lite:generateContent") {
+	if !strings.Contains(f.asked[0], "/v1beta/models/gemini-4-hydrogen:generateContent") {
 		t.Fatalf("asked %v", f.asked)
 	}
 }
@@ -230,5 +239,19 @@ func TestAlbumBounded(t *testing.T) {
 	}
 	if _, ok := f.files["security__0.jpg"]; ok {
 		t.Fatal("the oldest still kept")
+	}
+}
+
+func TestTheNextModelWhenOneRefuses(t *testing.T) {
+	f := newFake(t, `{"camera": "on", "model": "my-model"}`)
+	f.refuse = map[string]int{"my-model": 404, "gemini-4-hydrogen": 429}
+	g := New(f)
+	s, err := g.Tool("camera_scene", nil)
+	if err != nil || !strings.Contains(s, "an empty room") || len(f.asked) != 3 || !strings.Contains(f.asked[2], "gemini-3.5-flash:") {
+		t.Fatalf("%q %v asked %v", s, err, f.asked)
+	}
+	f.refuse = map[string]int{"my-model": 500, "gemini-4-hydrogen": 500, "gemini-3.5-flash": 500, "gemini-3.8-flash": 503}
+	if _, err := g.Tool("camera_scene", nil); err == nil || !strings.Contains(err.Error(), "503") {
+		t.Fatalf("all refused: %v", err)
 	}
 }

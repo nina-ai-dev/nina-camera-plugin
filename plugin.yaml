@@ -8,7 +8,7 @@ name: camera
 kind: endpoints                 # no Metis domain of its own: tools her rules admit, her Gemini key, the device's camera
 category: skills/home
 targets: [android]              # the devices it is deployed on (nina-live market/targets.go): Nina Pocket's camera
-version: 0.1.1
+version: 0.1.2
 line: "the camera, when you allow it: she is told what it sees in words (never a picture, never a face); photos for her album with the person's yes; a security mode while everybody is away"
 module:                         # a WASM module in Nina's own process, on her contract (nina-live wasmplug/ABI.md;
   wasm: nina-camera.wasm        # cmd/nina-camera, package camera): host camera, Nina-Body-File, token gemini
@@ -31,4 +31,4 @@ config:                         # her Settings' card for this plugin (strings; N
   - {key: camera, label: "Nina may use the camera", kind: switch, default: "off", help: "off: she uses the camera for motion only; on: she may look (in words only) and take photos for her album with the person's yes"}
   - {key: security, label: "Security mode", kind: switch, default: "off", help: "on: when the camera sees someone come, a photo goes to the album \"security\"; a routine can switch it too"}
   - {key: security_every, label: "Security photos at most every (minutes)", kind: text, default: "10"}
-  - {key: model, label: "Gemini model", kind: text, default: "gemini-2.5-flash-lite", help: "the model that tells a picture in words (her Gemini key, its free tier)"}
+  - {key: model, label: "Gemini model, tried first", kind: text, help: "empty: her tasks' models in order (Settings: gemini-4-hydrogen, then the Flash ones), the next when one refuses; or a model of your own, tried before them"}
