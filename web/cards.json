@@ -1,0 +1,26 @@
+{
+  "plugin": "camera",
+  "title": "Camera",
+  "_doc": "The camera card (nina-live docs/design/plugin-cards.md): the photo just taken (camera_photo brings it up), its album and what it shows. The picture is served by her panel at /plugin-shown/camera.jpg, to her household's screens only (never a guest's), and never travels in her events.",
+  "modules": [
+    "camera-card.js"
+  ],
+  "home": [],
+  "pages": [
+    {
+      "path": "camera",
+      "title": "Camera",
+      "icon": "mdi:camera",
+      "cards": [
+        [
+          "nina-camera-card",
+          {}
+        ]
+      ]
+    }
+  ],
+  "tools": {
+    "camera_photo": "camera"
+  },
+  "settings": []
+}

@@ -8,8 +8,8 @@ anyone is. Only those words reach her.
 
 | tool | what it does | to her rules |
 |---|---|---|
-| `camera_scene` | what the camera sees now, in words; the still is removed at once | a read |
-| `camera_photo` | a photo kept in her album (`friends`, `visitors`, …), only after the person pictured said yes; a visitor's is named as their signed form (`visitor_form_<name>_<date>`) | a deed (add, record): admitted by her rules first |
+| `camera_scene` (her voice's read) | what the camera sees now, in words; the still is removed at once | a read |
+| `camera_photo` | a photo kept in her album (`friends`, `visitors`, …), only after the person pictured said yes; a visitor's is named as their signed form (`visitor_form_<name>_<date>`) | a deed (add, record), her voice's own (`voice: true`): taken in her turn, admitted by her rules first, shown on her camera card |
 | `camera_security` | security mode on or off (a routine: everybody left the office) | guarding begun or ended |
 | `camera_forget` | a photo deleted from her album, when a person asks | a deed (remove, record) |
 | `camera_album` | the photos kept, newest first, each with what it shows in words | a read |
@@ -32,3 +32,11 @@ Nina Pocket with nina-live 22ddf07 or later (Nina-Timeout: a later one; an older
     tinygo build -target=wasip1 -buildmode=c-shared -no-debug -opt=z -o nina-camera.wasm ./cmd/nina-camera
 
 A tag `vX.Y.Z` (equal to `version:` in plugin.yaml) releases `nina-camera.wasm`.
+
+## Her voice, her card
+
+`camera_scene` (a read) and `camera_photo` (`voice: true`) are her voice's own: she calls them in her turn and says
+what became of them, waiting at most about ten seconds for the words (each Gemini model its share). The photo just
+taken is on her camera card (`web/`), served by her panel at `/plugin-shown/camera.jpg` to her household's screens
+only; her events carry its file, album and words, never the picture. Needs nina-live with voice deeds and `camera
+show` (ce03fe7, cea3f5a).

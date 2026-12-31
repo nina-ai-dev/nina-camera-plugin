@@ -8,7 +8,7 @@ name: camera
 kind: endpoints                 # no Metis domain of its own: tools her rules admit, her Gemini key, the device's camera
 category: skills/home
 targets: [android]              # the devices it is deployed on (nina-live market/targets.go): Nina Pocket's camera
-version: 0.1.4
+version: 0.1.5
 line: "the camera, when you allow it: she is told what it sees in words (never a picture, never a face); photos for her album with the person's yes; a security mode while everybody is away"
 module:                         # a WASM module in Nina's own process, on her contract (nina-live wasmplug/ABI.md;
   wasm: nina-camera.wasm        # cmd/nina-camera, package camera): host camera, Nina-Body-File, token gemini
@@ -16,10 +16,13 @@ module:                         # a WASM module in Nina's own process, on her co
   signin: [gemini]              # her Gemini key (token gemini): the scene told in words
   tools:
     - name: camera_scene
+      read: true                # her voice's own read: answered in her turn (at most ~10 s), no task
       description: "What the camera sees now, told in words: how many people and the scene (the place, the light, what happens). No picture is kept, and you never see one or anyone's face. Use it when you want to know who is around or what the room is like, e.g. after the motion watch saw someone."
       input_schema: {"type": "object"}
     - name: camera_photo
-      description: "Take a real photo and keep it in your album. Only after the person in front of the camera has said yes to it, asked by you in words (a visitor who signed the form, a friend): never without their yes. album: friends, visitors, family, office, or a word of your own; name: for a visitor, the name of their signed form (visitor_form_<name>_<date>), else leave it out."
+      voice: true               # her voice's own deed (nina-live app/pluginreads.go): she takes it in her turn, judged
+                                # by her rules, and says what became of it; the photo on her camera card
+      description: "Take a real photo and keep it in your album; it is shown on your camera card at once, and you are told how many people it shows. Only after the person in front of the camera has said yes to it, asked by you in words (a visitor who signed the form, a friend): never without their yes. album: friends, visitors, family, office, or a word of your own; name: for a visitor, the name of their signed form (visitor_form_<name>_<date>), else leave it out."
       input_schema: {"type": "object", "properties": {"album": {"type": "string"}, "name": {"type": "string"}}, "required": ["album"]}
     - name: camera_security
       description: "Security mode on or off (e.g. a routine when everybody has left the office, off when someone is back): while it is on, when the camera sees someone come, a photo goes to the album \"security\" and you are told what it shows."
@@ -30,6 +33,7 @@ module:                         # a WASM module in Nina's own process, on her co
     - name: camera_album
       description: "The photos kept in your album, newest first, each with what it shows in words (never the picture). album: one album only, or leave it out."
       input_schema: {"type": "object", "properties": {"album": {"type": "string"}}}
+web: web/cards.json             # its card: the photo just taken, on her side page (camera_photo brings it up)
 config:                         # her Settings' card for this plugin (strings; NINA_PLUGIN_CONFIG)
   - {key: camera, label: "Nina may use the camera", kind: switch, default: "off", help: "off: she uses the camera for motion only; on: she may look (in words only) and take photos for her album with the person's yes"}
   - {key: security, label: "Security mode", kind: switch, default: "off", help: "on: when the camera sees someone come, a photo goes to the album \"security\"; a routine can switch it too"}

@@ -29,6 +29,7 @@ type G struct {
 	security bool   // security mode on
 	every    time.Duration
 	model    string // its setting: a model tried before hers ("" none)
+	shown    string // the photo on her camera card ("" none)
 
 	lastLook  time.Time // the motion watch last asked
 	handled   int64     // the motion watch's change already looked at (unix ms)
@@ -113,7 +114,7 @@ func (g *G) securityShot(at time.Time) {
 		g.H.Log("security: no still: " + err.Error())
 		return
 	}
-	scene, err := g.describe(newFile)
+	scene, err := g.describe(newFile, 0)
 	if err != nil {
 		g.H.Log("security: " + err.Error())
 		scene = "" // kept all the same: what it shows is not known
@@ -195,7 +196,7 @@ func (g *G) scene() (string, error) {
 	if _, err := g.query("camera shot " + sceneFile); err != nil {
 		return "", err
 	}
-	s, err := g.describe(sceneFile)
+	s, err := g.describe(sceneFile, voiceWait)
 	g.query("camera drop " + sceneFile)
 	if err != nil {
 		return "", err
@@ -225,14 +226,21 @@ func (g *G) photo(album, name string) (string, error) {
 	if _, err := g.query("camera shot " + file); err != nil {
 		return "", err
 	}
-	scene, err := g.describe(file)
+	shown := g.show(file)
+	scene, err := g.describe(file, voiceWait)
 	if err != nil {
 		g.H.Log("camera_photo: kept, its scene not told: " + err.Error())
 	}
 	g.index(file, album, at, scene)
-	s := "A photo kept in her album \"" + album + "\" as " + file
+	g.H.Tell("plugin_event", obj("kind", "camera_photo", "file", file, "album", album, "scene", oneLine(scene)))
+	s := "The photo is taken and kept in your album \"" + album + "\" as " + file
+	if shown {
+		s += "; it is on your camera card now"
+	}
 	if scene != "" {
 		s += ". It shows: " + oneLine(scene)
+	} else {
+		s += ". What it shows could not be told just now"
 	}
 	return s, nil
 }
@@ -286,6 +294,17 @@ func (g *G) album(which string) (string, error) {
 	return b.String(), nil
 }
 
+// show: the photo just taken on her camera card (host camera show: her household's screens, never her log); false
+// where her screens show none.
+func (g *G) show(file string) bool {
+	if _, err := g.query("camera show " + file); err != nil {
+		g.H.Log("camera_photo: not on her card: " + err.Error())
+		return false
+	}
+	g.shown = file
+	return true
+}
+
 // forget: a photo deleted, the file and its line in her album (a person's "delete my photo": her rules admit it).
 func (g *G) forget(file string) (string, error) {
 	file = strings.TrimSpace(file)
@@ -294,6 +313,10 @@ func (g *G) forget(file string) (string, error) {
 		if f, _, _ := strings.Cut(l, "\t"); f == file {
 			if _, err := g.query("camera drop " + file); err != nil {
 				return "", err
+			}
+			if g.shown == file {
+				g.query("camera show")
+				g.shown = ""
 			}
 			lines = append(lines[:i], lines[i+1:]...)
 			if err := g.H.DataSet("album.idx", []byte(strings.Join(lines, "\n"))); err != nil {
@@ -345,7 +368,9 @@ const prompt = "You describe a camera picture for a home and office assistant th
 // describe: a still's scene in words, from Gemini (her key: token gemini; the still as its body, never in this
 // module). Her tasks' models in order (token gemini models: gemini-4-hydrogen, then the Flash ones), its own setting's
 // first; one that refuses (busy, gone, no words) and the next is asked.
-func (g *G) describe(file string) (string, error) {
+// describe: the still in words, tried on one model after another. within: the whole call's time (her voice waits
+// for it: each model at most perModel, and none begun with under minLeft left); 0: no bound (security mode's).
+func (g *G) describe(file string, within time.Duration) (string, error) {
 	n, err := g.H.Token("gemini", valBuf[:])
 	if err != nil {
 		return "", err
@@ -366,18 +391,40 @@ func (g *G) describe(file string) (string, error) {
 		models = []string{"gemini-3.5-flash"}
 	}
 	var last error
+	start, _ := g.clock()
 	for _, m := range models {
-		s, err := g.describeWith(m, key, file)
+		each := perModel
+		if within > 0 {
+			now, _ := g.clock()
+			left := within - now.Sub(start)
+			if left < minLeft {
+				g.H.Log("gemini: no time left for " + m + " (her voice waits)")
+				break
+			}
+			each = min(each, left)
+		}
+		s, err := g.describeWith(m, key, file, each)
 		if err == nil {
 			return s, nil
 		}
 		g.H.Log("gemini " + m + ": " + err.Error() + ": the next")
 		last = err
 	}
+	if last == nil {
+		last = errors.New("gemini: no model had the time")
+	}
 	return "", last
 }
 
-func (g *G) describeWith(model, key, file string) (string, error) {
+const (
+	perModel = 15 * time.Second // a slow model must not take the call's whole time from the next
+	minLeft  = 3 * time.Second
+	// voiceWait: what her voice waits for words at most (camera_scene, camera_photo: called in her turn, she is
+	// silent meanwhile); the still itself takes a second or two besides
+	voiceWait = 10 * time.Second
+)
+
+func (g *G) describeWith(model, key, file string, each time.Duration) (string, error) {
 	base := g.Gemini
 	if base == "" {
 		base = "https://generativelanguage.googleapis.com"
@@ -389,7 +436,7 @@ func (g *G) describeWith(model, key, file string) (string, error) {
 		"x-goog-api-key: " + key,
 		"Content-Type: application/json",
 		"Nina-Body-File: " + file,
-		"Nina-Timeout: 15", // each model its share: a slow one must not take the call's whole time from the next
+		"Nina-Timeout: " + strconv.Itoa(max(1, int(each/time.Second))), // each model its share
 	}, []byte(body))
 	if err != nil {
 		return "", errors.New("gemini: " + err.Error())

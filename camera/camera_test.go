@@ -21,6 +21,8 @@ type fake struct {
 	refuse  map[string]int // a model's refusal (its status)
 	asked   []string       // each Gemini request's head
 	told    []string
+	shown   string        // on her camera card (camera show)
+	slow    time.Duration // each Gemini call's time
 	env     map[string]string
 	now     time.Time
 	key     string
@@ -41,6 +43,7 @@ func (f *fake) HTTP(req, out []byte) (int, int, error) {
 		return 0, 0, errors.New("its file " + file + ": none")
 	}
 	f.asked = append(f.asked, strings.SplitN(head, "\n", 2)[0])
+	f.now = f.now.Add(f.slow)
 	for m, st := range f.refuse {
 		if strings.Contains(head, "/models/"+m+":") {
 			return st, copy(out, `{"error":{"message":"busy"}}`), nil
@@ -103,6 +106,12 @@ func (f *fake) Query(qs string, out []byte) (int, error) {
 		f.files[a[3]] = f.files[a[2]]
 		delete(f.files, a[2])
 		b = obj("file", a[3])
+	case len(a) == 3 && a[1] == "show":
+		f.shown = a[2]
+		b = obj("shown", "/plugin-shown/camera.jpg")
+	case len(a) == 2 && a[1] == "show":
+		f.shown = ""
+		b = obj("shown", "")
 	case len(a) == 3 && a[1] == "drop":
 		delete(f.files, a[2])
 		b = obj("file", a[2])
@@ -268,5 +277,45 @@ func TestForget(t *testing.T) {
 	}
 	if _, ok := f.files["friends__Bo.jpg"]; ok || strings.Contains(f.files["album.idx"], "friends__Bo.jpg") {
 		t.Fatalf("still kept: %v", f.files)
+	}
+}
+
+// The photo is on her camera card at once, its card told (no picture in the event), and her answer says so; deleted,
+// it leaves the card. CONTROL: a scene is never shown.
+func TestThePhotoIsOnHerCard(t *testing.T) {
+	f := newFake(t, `{"camera": "on"}`)
+	g := New(f)
+	s, err := g.Tool("camera_photo", []byte(`{"album": "friends", "name": "Bo"}`))
+	if err != nil || f.shown != "friends__Bo.jpg" || !strings.Contains(s, "on your camera card") {
+		t.Fatalf("%q %v shown %q", s, err, f.shown)
+	}
+	told := strings.Join(f.told, "\n")
+	if !strings.Contains(told, `"kind":"camera_photo"`) || strings.Contains(told, "jpeg ") {
+		t.Fatalf("told: %s", told)
+	}
+	g.Tool("camera_forget", []byte(`{"file": "friends__Bo.jpg"}`))
+	if f.shown != "" {
+		t.Fatalf("still on her card: %q", f.shown)
+	}
+	g.Tool("camera_scene", nil)
+	if f.shown != "" {
+		t.Fatal("a scene shown")
+	}
+}
+
+// Her voice waits for the words at most voiceWait (the user, 2026-12-31: the photo in her turn): slow models are left
+// once too little time is left, each asked to answer within its share. CONTROL: security mode's words wait unbounded.
+func TestHerVoiceWaitsBounded(t *testing.T) {
+	f := newFake(t, `{"camera": "on"}`)
+	f.refuse = map[string]int{"gemini-4-hydrogen": 504, "gemini-3.5-flash": 504, "gemini-3.8-flash": 504}
+	f.slow = 6 * time.Second
+	g := New(f)
+	if _, err := g.Tool("camera_scene", nil); err == nil || len(f.asked) != 2 {
+		t.Fatalf("%v asked %v", err, f.asked)
+	}
+	f.asked = nil
+	f.files[sceneFile] = "jpeg"
+	if _, err := g.describe(sceneFile, 0); err == nil || len(f.asked) < 3 {
+		t.Fatalf("unbounded: %v asked %v", err, f.asked)
 	}
 }
