@@ -3,6 +3,8 @@ package camera
 import (
 	"encoding/json"
 	"errors"
+	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -28,11 +30,11 @@ type fake struct {
 	now      time.Time
 	key      string
 	// Google Photos
-	gforbid  bool              // the Photos service not granted (403)
-	galbums  map[string]string // title → id
-	gitems   []string          // album id + " " + file name
-	gbodies  []string          // each upload's body file
-	gdesc    []string          // each new item's description
+	gforbid bool              // the Photos service not granted (403)
+	galbums map[string]string // title → id
+	gitems  []string          // album id + " " + file name
+	gbodies []string          // each upload's body file
+	gdesc   []string          // each new item's description
 }
 
 func newFake(t *testing.T, cfg string) *fake {
@@ -436,23 +438,21 @@ func TestHerCardDeletesOrUploads(t *testing.T) {
 	}
 }
 
-// One "take my photo", one photo (2027-01-01: three calls, two photos, the third refused and "not taken" said): a
-// second call within repeatWithin takes none and says the first is on the card. CONTROL: later, another is taken.
-func TestOnePhotoNotThree(t *testing.T) {
+// One ask, one photo: her host keeps one wish to one call (plugin.yaml once: true); each call the plugin is given is
+// a photo asked for, no guard of its own and no again (2027-01-01: revisor's once, nina-core c4621e9).
+func TestEachAskOnePhoto(t *testing.T) {
 	f := newFake(t, `{"camera": "on"}`)
 	g := New(f)
-	s, _ := g.Tool("camera_photo", []byte(`{"album": "friends"}`))
-	if !strings.Contains(s, "again only if the person asks for another (again: true)") {
-		t.Fatalf("no word against a repeat: %q", s)
+	if s, err := g.Tool("camera_photo", []byte(`{}`)); err != nil || f.shots != 1 || !strings.HasSuffix(s, "One photo is taken") {
+		t.Fatalf("the first: %q %v shots %d", s, err, f.shots)
 	}
-	f.now = f.now.Add(5 * time.Second)
-	s, err := g.Tool("camera_photo", []byte(`{"album": "friends"}`))
-	if err != nil || f.shots != 1 || !strings.Contains(s, "taken just now") {
-		t.Fatalf("a second photo: %q %v shots %d", s, err, f.shots)
+	f.now = f.now.Add(3 * time.Second)
+	if s, err := g.Tool("camera_photo", []byte(`{}`)); err != nil || f.shots != 2 || strings.Contains(s, "again") {
+		t.Fatalf("one more asked: %q %v shots %d", s, err, f.shots)
 	}
-	f.now = f.now.Add(repeatWithin)
-	if _, err := g.Tool("camera_photo", []byte(`{"album": "friends"}`)); err != nil || f.shots != 2 {
-		t.Fatalf("another later: %v shots %d", err, f.shots)
+	y, _ := os.ReadFile("../plugin.yaml")
+	if !regexp.MustCompile(`(?m)- name: camera_photo\n(\s+#.*\n|\s+voice: true.*\n|\s+#.*\n)*\s+once: true`).Match(y) {
+		t.Fatalf("camera_photo is not once: true in plugin.yaml")
 	}
 }
 
@@ -492,22 +492,6 @@ func TestNinaPhotosWithDublinCore(t *testing.T) {
 	// a visitor's: the album "visitors"
 	if s, _ := g.Tool("camera_photo", []byte(`{"album": "visitors", "name": "visitor_form_Ada_2027-01-01"}`)); !strings.Contains(s, `album "visitors"`) {
 		t.Fatalf("visitor: %q", s)
-	}
-}
-
-// again: the person asked for another photo right after one (her rules admit the repeat, the tool's parameter says
-// it): taken. CONTROL: without it, within repeatWithin, none taken and she is told how to ask for another.
-func TestAgainTakesAnother(t *testing.T) {
-	f := newFake(t, `{"camera": "on"}`)
-	g := New(f)
-	g.Tool("camera_photo", []byte(`{}`))
-	f.now = f.now.Add(3 * time.Second)
-	if s, _ := g.Tool("camera_photo", []byte(`{}`)); f.shots != 1 || !strings.Contains(s, "again: true") {
-		t.Fatalf("a repeat taken: %q shots %d", s, f.shots)
-	}
-	f.now = f.now.Add(time.Second)
-	if s, err := g.Tool("camera_photo", []byte(`{"again": true}`)); err != nil || f.shots != 2 || !strings.Contains(s, "Nina_Photos__2026-12-31_100004.jpg") {
-		t.Fatalf("another asked: %q %v shots %d", s, err, f.shots)
 	}
 }
 

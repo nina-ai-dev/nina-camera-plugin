@@ -14,10 +14,6 @@ import (
 // (token google; the Photos service switched on in her Google card: photoslibrary.appendonly). The picture goes from
 // her data folder to Google as the request's body (Nina-Body-File), never through the module's memory or her events.
 
-// repeatWithin: a second camera_photo this soon after one is not taken (2027-01-01: one "take my photo", three calls:
-// two photos, then her rules refused the third and she said none was taken)
-const repeatWithin = 15 * time.Second
-
 // photosAPI: Google Photos' Library API ("" Google's; tests: a fake's)
 func (g *G) photosAPI() string {
 	if g.Photos != "" {
@@ -32,7 +28,9 @@ func (g *G) google(head []string, body []byte) (int, []byte, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	with := func(tok string) []string { return append([]string{head[0], "Authorization: Bearer " + tok}, head[1:]...) }
+	with := func(tok string) []string {
+		return append([]string{head[0], "Authorization: Bearer " + tok}, head[1:]...)
+	}
 	status, b, err := g.get(with(tok), body)
 	if err == nil && status == 401 {
 		if tok, err = g.gtoken("google renew"); err != nil {

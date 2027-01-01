@@ -176,7 +176,7 @@ func (g *G) Tool(name string, args []byte) (string, error) {
 	case "camera_scene":
 		s, err = g.scene()
 	case "camera_photo":
-		s, err = g.photo(d.s("album"), d.s("name"), d.s("again") == "true")
+		s, err = g.photo(d.s("album"), d.s("name"))
 	case "camera_security":
 		s, err = g.setSecurity(d.s("mode"))
 	case "camera_album":
@@ -214,9 +214,9 @@ func (g *G) scene() (string, error) {
 // photo: a photo kept in her album (the user, 2027-01-01: "Nina Photos", or "visitors" for a visitor's form; its name
 // given: a visitor's form's; else the time), with its Dublin Core record beside it (dcRecord): no model asked, no words
 // of what it shows ("no description needed, just use the standard DCMI format"). Her rules have admitted it: the person
-// pictured said yes. again: the person asked for another one; without it a second call for the same album within
-// repeatWithin takes none (one ask, one photo).
-func (g *G) photo(album, name string, again bool) (string, error) {
+// pictured said yes. One ask, one photo: her host keeps one wish to one call (plugin.yaml once: true; nina-live
+// wasmplug/ABI.md), so each call here is a photo asked for.
+func (g *G) photo(album, name string) (string, error) {
 	if !g.allowed {
 		return "", errOff
 	}
@@ -226,9 +226,6 @@ func (g *G) photo(album, name string, again bool) (string, error) {
 	}
 	album = fileWord(title)
 	at, _ := g.clock()
-	if !again && g.lastFile != "" && strings.HasPrefix(g.lastFile, album+"__") && at.Sub(g.photoAt) >= 0 && at.Sub(g.photoAt) < repeatWithin {
-		return "A photo was taken just now (" + g.lastFile + "), it is on your camera card: no other taken. If the person asks for another, call camera_photo with again: true", nil
-	}
 	base := fileWord(name)
 	if base == "" {
 		base = at.Format("2006-01-02_150405")
@@ -251,7 +248,7 @@ func (g *G) photo(album, name string, again bool) (string, error) {
 	if shown {
 		s += "; it is on your camera card now, where the person can delete it or upload it to Google Photos"
 	}
-	return s + ". One photo is taken: call camera_photo again only if the person asks for another (again: true)", nil
+	return s + ". One photo is taken", nil
 }
 
 // setSecurity: security mode on or off (a routine's: everybody has left the office).

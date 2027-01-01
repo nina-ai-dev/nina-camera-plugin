@@ -51,5 +51,5 @@ the person decides over it: **Delete** removes it (and its record) from her albu
 **Upload to Google Photos** puts it into her Google Photos album of the same title (made by her the first time: Google
 lets an app add only to albums it made), on her own Google sign-in (`token google`), its record as the photo's
 description. The picture goes to Google from her data folder as the request's body, never through the module or her
-events. One ask is one photo: a second `camera_photo` for the same album within 15 s takes none, unless it says
-`again: true` (the person asked for another).
+events. One ask is one photo: `camera_photo` is `once: true` in plugin.yaml, so her host gives a further call for
+the same wish the first one's answer (nina-live wasmplug/ABI.md); each new ask is a new photo.
