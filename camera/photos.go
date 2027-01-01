@@ -189,7 +189,8 @@ func (g *G) card(msg, fail string) []byte {
 		up = "true"
 	}
 	b := obj("kind", "camera_card", "file", g.shown, "album", album, "uploaded=", up, "msg", msg, "error", fail)
-	g.H.Tell("plugin_event", b)
+	// her panel streams a plugin event's data fields ({"ev":"plugin","plugin","event", ...data}): the state goes there
+	g.H.Tell("plugin_event", obj("kind", "camera_card", "data=", string(obj("file", g.shown, "album", album, "uploaded=", up, "msg", msg, "error", fail, "state", "true"))))
 	return b
 }
 

@@ -241,7 +241,7 @@ func (g *G) photo(album, name string, again bool) (string, error) {
 	shown := g.show(file)
 	g.index(file, album, at, "")
 	g.photoAt, g.lastFile = at, file
-	g.H.Tell("plugin_event", obj("kind", "camera_photo", "file", file, "album", albumTitle(album)))
+	g.H.Tell("plugin_event", obj("kind", "camera_photo", "data=", string(obj("file", file, "album", albumTitle(album))))) // her panel streams data's fields
 	s := "The photo is taken and kept in your album \"" + albumTitle(album) + "\" as " + file
 	if shown {
 		s += "; it is on your camera card now, where the person can delete it or upload it to Google Photos"

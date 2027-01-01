@@ -42,11 +42,12 @@ class NinaCameraCard extends Base {
     stream().addEventListener("ev", (m) => {
       const e = JSON.parse(m.data);
       if (e.ev !== "plugin" || e.plugin !== PLUGIN) return;
-      if (e.event === "camera_photo") { this.say("", false); this.take({ file: e.file, album: e.album }); this.show(e); }
-      if (e.event === "camera_card") this.state(e.data || e);
+      const d = e.data || e; // her panel streams the event's data fields beside ev, plugin, event
+      if (e.event === "camera_photo") { this.say("", false); this.take({ file: d.file, album: d.album }); this.show(d); }
+      if (e.event === "camera_card") this.state(d);
     });
     this.show({});
-    call("/ui/card").then((r) => r && r.kind === "camera_card" && this.state(r)).catch(() => {});
+    call("/ui/card").catch(() => {}); // its state comes back as camera_card
   }
   // a choice over the photo on the card: its answer comes back as camera_card (and, where her panel gives it, here)
   async choose(path, doing) {

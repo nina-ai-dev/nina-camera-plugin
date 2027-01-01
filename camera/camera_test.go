@@ -364,7 +364,7 @@ func TestThePhotoIsOnHerCard(t *testing.T) {
 		t.Fatalf("%q %v shown %q", s, err, f.shown)
 	}
 	told := strings.Join(f.told, "\n")
-	if !strings.Contains(told, `"kind":"camera_photo"`) || strings.Contains(told, "jpeg ") {
+	if !strings.Contains(told, `"kind":"camera_photo","data":{"file":"friends__Bo.jpg","album":"friends"}`) || strings.Contains(told, "jpeg ") {
 		t.Fatalf("told: %s", told)
 	}
 	g.Tool("camera_forget", []byte(`{"file": "friends__Bo.jpg"}`))
@@ -423,6 +423,9 @@ func TestHerCardDeletesOrUploads(t *testing.T) {
 	}
 	if g2 := New(f); g2.shown != "" { // the user, 2027-01-01: the card does not remember its photo over a restart
 		t.Fatalf("her card's photo kept over a restart: %q", g2.shown)
+	}
+	if told := strings.Join(f.told, "\n"); !strings.Contains(told, `"kind":"camera_card","data":{"file":"friends__Bo.jpg","album":"friends","uploaded":true`) {
+		t.Fatalf("her card not told its state in data: %s", told)
 	}
 	st, b = g.UI("POST", "/ui/delete", []byte(`{"file": "friends__Bo.jpg"}`))
 	if st != 200 || f.shown != "" || strings.Contains(f.files["album.idx"], "friends__Bo.jpg") || !strings.Contains(string(b), "Deleted") {
