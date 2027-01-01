@@ -32,6 +32,7 @@ type fake struct {
 	galbums  map[string]string // title → id
 	gitems   []string          // album id + " " + file name
 	gbodies  []string          // each upload's body file
+	gdesc    []string          // each new item's description
 }
 
 func newFake(t *testing.T, cfg string) *fake {
@@ -106,9 +107,13 @@ func (f *fake) photos(head, body string, out []byte) (int, int, error) {
 	case line == "POST https://photos.test/mediaItems:batchCreate":
 		var v struct {
 			AlbumID       string
-			NewMediaItems []struct{ SimpleMediaItem struct{ UploadToken, FileName string } }
+			NewMediaItems []struct {
+				Description     string
+				SimpleMediaItem struct{ UploadToken, FileName string }
+			}
 		}
 		json.Unmarshal([]byte(body), &v)
+		f.gdesc = append(f.gdesc, v.NewMediaItems[0].Description)
 		it := v.NewMediaItems[0].SimpleMediaItem
 		if it.UploadToken != "upl-"+it.FileName {
 			f.t.Errorf("batchCreate with a wrong token: %q", body)
@@ -247,7 +252,7 @@ func TestPhotoInHerAlbum(t *testing.T) {
 		t.Fatalf("by time: %q", s)
 	}
 	l, _ := g.Tool("camera_album", []byte(`{"album": "visitors"}`))
-	if !strings.Contains(l, "visitors: visitors__visitor_form_Ada_Example_2026-12-31.jpg (people: 0 scene: an empty room)") || strings.Contains(l, "Friends") {
+	if !strings.Contains(l, "visitors: visitors__visitor_form_Ada_Example_2026-12-31.jpg\n") || strings.Contains(l, "Friends") {
 		t.Fatalf("album: %q", l)
 	}
 	if s, _ := g.Tool("camera_photo", []byte(`{"album": "../x", "name": "Ștefan Pop"}`)); !strings.Contains(s, "x__Stefan_Pop.jpg") {
@@ -403,9 +408,9 @@ func TestHerCardDeletesOrUploads(t *testing.T) {
 	if st, b := g.UI("POST", "/ui/upload", []byte(`{"file": "friends__Al.jpg"}`)); st != 409 || !strings.Contains(string(b), "no longer on the card") {
 		t.Fatalf("another photo uploaded: %d %s", st, b)
 	}
-	f.gforbid = true
-	if st, b := g.UI("POST", "/ui/upload", []byte(`{"file": "friends__Bo.jpg"}`)); st != 502 || !strings.Contains(string(b), "switch on Photos") {
-		t.Fatalf("no permission: %d %s", st, b)
+	f.gforbid = true // Google's refusal told as it is: no second permission asked of the person
+	if st, b := g.UI("POST", "/ui/upload", []byte(`{"file": "friends__Bo.jpg"}`)); st != 502 || !strings.Contains(string(b), "403") || strings.Contains(string(b), "switch on") {
+		t.Fatalf("refused: %d %s", st, b)
 	}
 	f.gforbid = false
 	st, b := g.UI("POST", "/ui/upload", []byte(`{"file": "friends__Bo.jpg"}`))
@@ -416,8 +421,8 @@ func TestHerCardDeletesOrUploads(t *testing.T) {
 	if len(f.gitems) != 1 || len(f.galbums) != 1 {
 		t.Fatalf("uploaded again: %v %v", f.gitems, f.galbums)
 	}
-	if g2 := New(f); g2.shown != "friends__Bo.jpg" {
-		t.Fatalf("her card's photo lost over a restart: %q", g2.shown)
+	if g2 := New(f); g2.shown != "" { // the user, 2027-01-01: the card does not remember its photo over a restart
+		t.Fatalf("her card's photo kept over a restart: %q", g2.shown)
 	}
 	st, b = g.UI("POST", "/ui/delete", []byte(`{"file": "friends__Bo.jpg"}`))
 	if st != 200 || f.shown != "" || strings.Contains(f.files["album.idx"], "friends__Bo.jpg") || !strings.Contains(string(b), "Deleted") {
@@ -434,7 +439,7 @@ func TestOnePhotoNotThree(t *testing.T) {
 	f := newFake(t, `{"camera": "on"}`)
 	g := New(f)
 	s, _ := g.Tool("camera_photo", []byte(`{"album": "friends"}`))
-	if !strings.Contains(s, "do not call camera_photo again") {
+	if !strings.Contains(s, "again only if the person asks for another (again: true)") {
 		t.Fatalf("no word against a repeat: %q", s)
 	}
 	f.now = f.now.Add(5 * time.Second)
@@ -445,5 +450,60 @@ func TestOnePhotoNotThree(t *testing.T) {
 	f.now = f.now.Add(repeatWithin)
 	if _, err := g.Tool("camera_photo", []byte(`{"album": "friends"}`)); err != nil || f.shots != 2 {
 		t.Fatalf("another later: %v shots %d", err, f.shots)
+	}
+}
+
+// A photo for "Nina Photos" by default, with its Dublin Core record beside it, and no model asked: no words of what it
+// shows (the user, 2027-01-01: "no description needed, just use the standard DCMI format"). Uploaded, its record is
+// the Google Photos description, in the album "Nina Photos". Deleted, its record goes with it.
+func TestNinaPhotosWithDublinCore(t *testing.T) {
+	f := newFake(t, `{"camera": "on"}`)
+	g := New(f)
+	g.Photos = "https://photos.test"
+	s, err := g.Tool("camera_photo", []byte(`{}`))
+	file := "Nina_Photos__2026-12-31_100000.jpg"
+	if err != nil || !strings.Contains(s, `album "Nina Photos" as `+file) || len(f.asked) != 0 || f.shown != file {
+		t.Fatalf("%q %v asked %v shown %q", s, err, f.asked, f.shown)
+	}
+	dc := f.files[file+".dc.xml"]
+	for _, w := range []string{`xmlns:dc="http://purl.org/dc/elements/1.1/"`, "<dc:creator>Nina</dc:creator>", "<dc:type>StillImage</dc:type>",
+		"<dc:format>image/jpeg</dc:format>", "<dc:date>2026-12-31T10:00:00+02:00</dc:date>", "<dc:identifier>" + file + "</dc:identifier>",
+		"<dc:relation>Nina Photos</dc:relation>"} {
+		if !strings.Contains(dc, w) {
+			t.Fatalf("its record has no %s:\n%s", w, dc)
+		}
+	}
+	if strings.Contains(dc, "description") || strings.Contains(dc, "empty room") {
+		t.Fatalf("words of what it shows: %s", dc)
+	}
+	if st, b := g.UI("POST", "/ui/upload", []byte(`{"file": "`+file+`"}`)); st != 200 || !strings.Contains(string(b), `"album":"Nina Photos"`) {
+		t.Fatalf("upload: %d %s", st, b)
+	}
+	if _, ok := f.galbums["Nina Photos"]; !ok || len(f.gdesc) != 1 || !strings.Contains(f.gdesc[0], "dc:creator=Nina; dc:date=2026-12-31T10:00:00+02:00") {
+		t.Fatalf("albums %v descriptions %v", f.galbums, f.gdesc)
+	}
+	g.UI("POST", "/ui/delete", []byte(`{"file": "`+file+`"}`))
+	if _, ok := f.files[file+".dc.xml"]; ok {
+		t.Fatal("its record kept")
+	}
+	// a visitor's: the album "visitors"
+	if s, _ := g.Tool("camera_photo", []byte(`{"album": "visitors", "name": "visitor_form_Ada_2027-01-01"}`)); !strings.Contains(s, `album "visitors"`) {
+		t.Fatalf("visitor: %q", s)
+	}
+}
+
+// again: the person asked for another photo right after one (her rules admit the repeat, the tool's parameter says
+// it): taken. CONTROL: without it, within repeatWithin, none taken and she is told how to ask for another.
+func TestAgainTakesAnother(t *testing.T) {
+	f := newFake(t, `{"camera": "on"}`)
+	g := New(f)
+	g.Tool("camera_photo", []byte(`{}`))
+	f.now = f.now.Add(3 * time.Second)
+	if s, _ := g.Tool("camera_photo", []byte(`{}`)); f.shots != 1 || !strings.Contains(s, "again: true") {
+		t.Fatalf("a repeat taken: %q shots %d", s, f.shots)
+	}
+	f.now = f.now.Add(time.Second)
+	if s, err := g.Tool("camera_photo", []byte(`{"again": true}`)); err != nil || f.shots != 2 || !strings.Contains(s, "Nina_Photos__2026-12-31_100004.jpg") {
+		t.Fatalf("another asked: %q %v shots %d", s, err, f.shots)
 	}
 }

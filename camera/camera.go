@@ -60,9 +60,6 @@ func New(h Host) *G {
 			g.model = m
 		}
 	}
-	if n, _ := h.DataGet("shown", valBuf[:]); n > 0 {
-		g.shown = string(valBuf[:n])
-	}
 	if n, _ := h.DataGet("security", valBuf[:]); n > 0 { // set by a routine since (camera_security): kept over a restart
 		g.security = string(valBuf[:n]) == "on"
 	}
@@ -175,7 +172,7 @@ func (g *G) Tool(name string, args []byte) (string, error) {
 	case "camera_scene":
 		s, err = g.scene()
 	case "camera_photo":
-		s, err = g.photo(d.s("album"), d.s("name"))
+		s, err = g.photo(d.s("album"), d.s("name"), d.s("again") == "true")
 	case "camera_security":
 		s, err = g.setSecurity(d.s("mode"))
 	case "camera_album":
@@ -210,19 +207,22 @@ func (g *G) scene() (string, error) {
 	return "What the camera sees now (no picture kept): " + oneLine(s), nil
 }
 
-// photo: a photo kept in her album (its name given: a visitor's form's; else the time). Her rules have admitted it:
-// the person pictured said yes.
-func (g *G) photo(album, name string) (string, error) {
+// photo: a photo kept in her album (the user, 2027-01-01: "Nina Photos", or "visitors" for a visitor's form; its name
+// given: a visitor's form's; else the time), with its Dublin Core record beside it (dcRecord): no model asked, no words
+// of what it shows ("no description needed, just use the standard DCMI format"). Her rules have admitted it: the person
+// pictured said yes. again: the person asked for another one; without it a second call for the same album within
+// repeatWithin takes none (one ask, one photo).
+func (g *G) photo(album, name string, again bool) (string, error) {
 	if !g.allowed {
 		return "", errOff
 	}
 	album = fileWord(album)
-	if album == "" {
-		album = "album"
+	if album == "" || strings.EqualFold(album, "album") {
+		album = photosAlbum
 	}
 	at, _ := g.clock()
-	if g.lastFile != "" && strings.HasPrefix(g.lastFile, album+"__") && at.Sub(g.photoAt) >= 0 && at.Sub(g.photoAt) < repeatWithin {
-		return "A photo was taken just now (" + g.lastFile + "), it is on your camera card: no other taken. Do not call camera_photo again for this; if they want another, they will say so", nil
+	if !again && g.lastFile != "" && strings.HasPrefix(g.lastFile, album+"__") && at.Sub(g.photoAt) >= 0 && at.Sub(g.photoAt) < repeatWithin {
+		return "A photo was taken just now (" + g.lastFile + "), it is on your camera card: no other taken. If the person asks for another, call camera_photo with again: true", nil
 	}
 	base := fileWord(name)
 	if base == "" {
@@ -235,24 +235,18 @@ func (g *G) photo(album, name string) (string, error) {
 	if _, err := g.query("camera shot " + file); err != nil {
 		return "", err
 	}
-	shown := g.show(file)
-	scene, err := g.describe(file, voiceWait)
-	if err != nil {
-		g.H.Log("camera_photo: kept, its scene not told: " + err.Error())
+	if err := g.H.DataSet(file+dcExt, dcRecord(file, albumTitle(album), at)); err != nil {
+		g.H.Log("camera_photo: its record not kept: " + err.Error())
 	}
-	g.index(file, album, at, scene)
+	shown := g.show(file)
+	g.index(file, album, at, "")
 	g.photoAt, g.lastFile = at, file
-	g.H.Tell("plugin_event", obj("kind", "camera_photo", "file", file, "album", album, "scene", oneLine(scene)))
-	s := "The photo is taken and kept in your album \"" + album + "\" as " + file
+	g.H.Tell("plugin_event", obj("kind", "camera_photo", "file", file, "album", albumTitle(album)))
+	s := "The photo is taken and kept in your album \"" + albumTitle(album) + "\" as " + file
 	if shown {
 		s += "; it is on your camera card now, where the person can delete it or upload it to Google Photos"
 	}
-	if scene != "" {
-		s += ". It shows: " + oneLine(scene)
-	} else {
-		s += ". What it shows could not be told just now"
-	}
-	return s + ". One photo is taken: do not call camera_photo again for this", nil
+	return s + ". One photo is taken: call camera_photo again only if the person asks for another (again: true)", nil
 }
 
 // setSecurity: security mode on or off (a routine's: everybody has left the office).
@@ -312,7 +306,6 @@ func (g *G) show(file string) bool {
 		return false
 	}
 	g.shown = file
-	g.H.DataSet("shown", []byte(file)) // her card's photo over a restart
 	return true
 }
 
@@ -325,10 +318,10 @@ func (g *G) forget(file string) (string, error) {
 			if _, err := g.query("camera drop " + file); err != nil {
 				return "", err
 			}
+			g.query("camera drop " + file + dcExt)
 			if g.shown == file {
 				g.query("camera show")
 				g.shown = ""
-				g.H.DataSet("shown", nil)
 			}
 			lines = append(lines[:i], lines[i+1:]...)
 			if err := g.H.DataSet("album.idx", []byte(strings.Join(lines, "\n"))); err != nil {
@@ -354,6 +347,7 @@ func (g *G) index(file, album string, at time.Time, scene string) {
 		}
 		if f, _, ok := strings.Cut(lines[drop], "\t"); ok && strings.HasPrefix(f, "security__") {
 			g.query("camera drop " + f)
+			g.query("camera drop " + f + dcExt)
 		}
 		lines = append(lines[:drop], lines[drop+1:]...)
 	}

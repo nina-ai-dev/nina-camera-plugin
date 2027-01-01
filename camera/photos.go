@@ -49,7 +49,7 @@ func (g *G) gtoken(spec string) (string, error) {
 		return "", errors.New(strings.TrimPrefix(err.Error(), "token: "))
 	}
 	if n == 0 {
-		return "", errors.New("no Google sign-in yet: sign her in to Google in her Settings")
+		return "", errors.New("no Google sign-in yet")
 	}
 	return string(valBuf[:n]), nil
 }
@@ -57,9 +57,6 @@ func (g *G) gtoken(spec string) (string, error) {
 // gerr: Google's refusal in its words; a missing permission said as what the person does about it.
 func (g *G) gerr(what string, status int, b []byte) error {
 	m := doc{g.H, b}.s("error.message")
-	if status == 403 || strings.Contains(strings.ToLower(m), "scope") {
-		return errors.New("Google Photos is not allowed yet: switch on Photos in her Google card (Settings), then try again")
-	}
 	return errors.New("google photos: " + what + ": " + strconv.Itoa(status) + " " + m)
 }
 
@@ -102,10 +99,11 @@ func (g *G) gAlbum(title string) (string, error) {
 
 // upload: a photo of her album into her Google Photos album of the same name.
 func (g *G) upload(file string) (string, error) {
-	album, ok := g.kept(file)
+	key, ok := g.kept(file)
 	if !ok {
 		return "", errors.New("no photo " + file + " in her album")
 	}
+	album := albumTitle(key)
 	if g.uploaded(file) {
 		return album, nil
 	}
@@ -124,7 +122,7 @@ func (g *G) upload(file string) (string, error) {
 	}
 	token := strings.TrimSpace(string(b))
 	body := `{"albumId":` + string(q(nil, id)) + `,"newMediaItems":[{"simpleMediaItem":{"uploadToken":` + string(q(nil, token)) +
-		`,"fileName":` + string(q(nil, file)) + `}}]}`
+		`,"fileName":` + string(q(nil, file)) + `},"description":` + string(q(nil, g.dcLine(file, album))) + `}]}`
 	status, b, err = g.google([]string{"POST " + g.photosAPI() + "/mediaItems:batchCreate", "Content-Type: application/json"}, []byte(body))
 	if err != nil {
 		return "", err
@@ -181,7 +179,11 @@ func (g *G) markUploaded(file string) {
 // card: her camera card's state, told to her screens (plugin event camera_card) and answered: the photo on it, its
 // album, whether it is in Google Photos, what became of the last choice.
 func (g *G) card(msg, fail string) []byte {
-	album, _ := g.kept(g.shown)
+	key, _ := g.kept(g.shown)
+	album := ""
+	if key != "" {
+		album = albumTitle(key)
+	}
 	up := ""
 	if g.shown != "" && g.uploaded(g.shown) {
 		up = "true"
@@ -211,4 +213,60 @@ func (g *G) cardChoice(path string, body []byte) (int, []byte) {
 	}
 	g.H.Tell("observe", obj("key", "camera.photo", "line", "The person uploaded the photo "+file+" to Google Photos, album "+album))
 	return 200, g.card("In Google Photos, album \""+album+"\".", "")
+}
+
+// Her albums (the user, 2027-01-01): "Nina Photos" for a photo the person said yes to, "visitors" for a visitor's with
+// the signed form (the visitor-form plugin's); each the same title in her Google Photos.
+const (
+	photosAlbum = "Nina_Photos"
+	dcExt       = ".dc.xml" // a photo's Dublin Core record beside it
+)
+
+// albumTitle: an album's title from its file word ("Nina_Photos" → "Nina Photos").
+func albumTitle(key string) string { return strings.ReplaceAll(key, "_", " ") }
+
+// dcRecord: a photo's Dublin Core record (DCMI Metadata Terms, the simple Dublin Core elements in their XML, as OAI-PMH's
+// oai_dc): what it is, who made it, when, where it is kept; never what it shows or who is in it.
+func dcRecord(file, album string, at time.Time) []byte {
+	x := func(s string) string {
+		return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(s)
+	}
+	return []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<oai_dc:dc xmlns:oai_dc="http://www.openarchives.org/OAI/2.0/oai_dc/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <dc:title>` + x(album+", "+at.Format("2006-01-02 15:04")) + `</dc:title>
+  <dc:creator>Nina</dc:creator>
+  <dc:date>` + at.Format(time.RFC3339) + `</dc:date>
+  <dc:type>StillImage</dc:type>
+  <dc:format>image/jpeg</dc:format>
+  <dc:identifier>` + x(file) + `</dc:identifier>
+  <dc:relation>` + x(album) + `</dc:relation>
+  <dc:rights>Taken with the consent of the person pictured</dc:rights>
+</oai_dc:dc>
+`)
+}
+
+// dcLine: its record in one line for Google Photos' description (at most 1000 characters there).
+func (g *G) dcLine(file, album string) string {
+	n, err := g.H.DataGet(file+dcExt, valBuf[:])
+	if err != nil || n == 0 {
+		return "dc:creator=Nina; dc:type=StillImage; dc:identifier=" + file + "; dc:relation=" + album
+	}
+	var b strings.Builder
+	for _, l := range strings.Split(string(valBuf[:n]), "\n") {
+		l = strings.TrimSpace(l)
+		if !strings.HasPrefix(l, "<dc:") {
+			continue
+		}
+		k, rest, _ := strings.Cut(l[1:], ">")
+		v, _, _ := strings.Cut(rest, "</")
+		if b.Len() > 0 {
+			b.WriteString("; ")
+		}
+		b.WriteString(k + "=" + v)
+	}
+	s := b.String()
+	if len(s) > 1000 {
+		s = s[:1000]
+	}
+	return s
 }
