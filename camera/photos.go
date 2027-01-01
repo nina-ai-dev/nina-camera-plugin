@@ -216,15 +216,18 @@ func (g *G) cardChoice(path string, body []byte) (int, []byte) {
 	return 200, g.card("In Google Photos, album \""+album+"\".", "")
 }
 
-// Her albums (the user, 2027-01-01): "Nina Photos" for a photo the person said yes to, "visitors" for a visitor's with
-// the signed form (the visitor-form plugin's); each the same title in her Google Photos.
-const (
-	photosAlbum = "Nina_Photos"
-	dcExt       = ".dc.xml" // a photo's Dublin Core record beside it
-)
+// Her albums (the user, 2027-01-01): hers for a photo the person said yes to (its setting, "Nina Photos"), another
+// when one is named (a visitor's: the album the visitor-form plugin's setting names, "visitors"); each the same title
+// in her Google Photos. Its index keeps each photo's album as named.
+const dcExt = ".dc.xml" // a photo's Dublin Core record beside it
 
-// albumTitle: an album's title from its file word ("Nina_Photos" → "Nina Photos").
-func albumTitle(key string) string { return strings.ReplaceAll(key, "_", " ") }
+// albumTitle: an album's title as kept in its index; an index line of 0.1.8 kept its file word ("Nina_Photos").
+func albumTitle(kept string) string {
+	if !strings.Contains(kept, " ") {
+		return strings.ReplaceAll(kept, "_", " ")
+	}
+	return kept
+}
 
 // dcRecord: a photo's Dublin Core record (DCMI Metadata Terms, the simple Dublin Core elements in their XML, as OAI-PMH's
 // oai_dc): what it is, who made it, when, where it is kept; never what it shows or who is in it.

@@ -9,7 +9,7 @@ anyone is. Only those words reach her.
 | tool | what it does | to her rules |
 |---|---|---|
 | `camera_scene` (her voice's read) | what the camera sees now, in words; the still is removed at once | a read |
-| `camera_photo` | a photo kept in her album (`Nina Photos`, or `visitors`), only after the person pictured said yes; a visitor's is named as their signed form (`visitor_form_<name>_<date>`) | a deed (add, record), her voice's own (`voice: true`): taken in her turn, admitted by her rules first, shown on her camera card |
+| `camera_photo` | a photo kept in her album (its setting, `Nina Photos`; or an album named to her: a visitor's, the visitor form's setting), only after the person pictured said yes; a visitor's is named as their signed form (`visitor_form_<name>_<date>`) | a deed (add, record), her voice's own (`voice: true`): taken in her turn, admitted by her rules first, shown on her camera card |
 | `camera_security` | security mode on or off (a routine: everybody left the office) | guarding begun or ended |
 | `camera_forget` | a photo deleted from her album, when a person asks | a deed (remove, record) |
 | `camera_album` | the photos kept, newest first: each its album, when and its file | a read |
@@ -37,12 +37,14 @@ A tag `vX.Y.Z` (equal to `version:` in plugin.yaml) releases `nina-camera.wasm`.
 
 `camera_scene` (a read) and `camera_photo` (`voice: true`) are her voice's own: she calls them in her turn and says
 what became of them; a scene waits at most about ten seconds for its words (each Gemini model its share), a photo
-asks no model. The photo just taken is on her camera card (`web/`), served by her panel at
-`/plugin-shown/camera.jpg` to her household's screens only (it does not stay there over a restart); her events carry
-its file and album, never the picture. Needs nina-live with voice deeds and `camera
-show` (ce03fe7, cea3f5a).
+asks no model. Its card is on her card contract (nina-live `docs/design/plugin-cards.md`, only her catalog's
+elements): on her Home page collapsed, a thumbnail of the photo on the card and its album; opened large over her face
+when `camera_photo` runs (upright; beside her pages, her Home page shows it), the photo with Delete and Upload. The
+picture is served by her panel at `/plugin-shown/camera.jpg` to her household's screens only (it does not stay over a
+restart); her events carry its file and album, never the picture.
 
-A photo goes to the album **Nina Photos** (or **visitors**, a visitor's with the signed form), with its Dublin Core
+A photo goes to her album (its setting, **Nina Photos**; or the album named to her, a visitor's: the visitor-form
+plugin's setting, **visitors**), with its Dublin Core
 record beside it (`FILE.dc.xml`, the simple DCMI elements as `oai_dc`: title, creator Nina, date, type StillImage,
 format, identifier, the album, the person's consent): no model is asked and nothing says what it shows. On the card
 the person decides over it: **Delete** removes it (and its record) from her album, so she can take another;

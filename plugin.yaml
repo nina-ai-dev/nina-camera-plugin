@@ -8,7 +8,7 @@ name: camera
 kind: endpoints                 # no Metis domain of its own: tools her rules admit, her Gemini key, the device's camera
 category: skills/home
 targets: [android]              # the devices it is deployed on (nina-live market/targets.go): Nina Pocket's camera
-version: 0.1.9
+version: 0.2.0
 line: "the camera, when you allow it: she is told what it sees in words (never a picture, never a face); photos for her album with the person's yes; a security mode while everybody is away"
 module:                         # a WASM module in Nina's own process, on her contract (nina-live wasmplug/ABI.md;
   wasm: nina-camera.wasm        # cmd/nina-camera, package camera): host camera, Nina-Body-File, token gemini
@@ -23,8 +23,8 @@ module:                         # a WASM module in Nina's own process, on her co
     - name: camera_photo
       voice: true               # her voice's own deed (nina-live app/pluginreads.go): she takes it in her turn, judged
                                 # by her rules, and says what became of it; the photo on her camera card
-      description: "Take a real photo of the person and keep it in your album, when they ask you to take their photo (this is the tool for it; camera_scene only looks and keeps nothing). It is shown on your camera card at once, where the person can delete it or upload it to Google Photos. Only after the person in front of the camera has said yes to it: never without their yes. album: \"Nina Photos\" (the default), or \"visitors\" for a visitor who signed the form; name: for a visitor, the name of their signed form (visitor_form_<name>_<date>), else leave it out. again: true only when the person asks for another photo right after one was taken."
-      input_schema: {"type": "object", "properties": {"album": {"type": "string", "enum": ["Nina Photos", "visitors"]}, "name": {"type": "string"}, "again": {"type": "boolean"}}}
+      description: "Take a real photo of the person and keep it in your album, when they ask you to take their photo (this is the tool for it; camera_scene only looks and keeps nothing). It is shown on your camera card at once, where the person can delete it or upload it to Google Photos. Only after the person in front of the camera has said yes to it: never without their yes. album: leave it out for your own album (its name is the person's setting); another only when something names it to you (a visitor's photo: the album the visitor form names). name: for a visitor, the name of their signed form (visitor_form_<name>_<date>), else leave it out. again: true only when the person asks for another photo right after one was taken."
+      input_schema: {"type": "object", "properties": {"album": {"type": "string"}, "name": {"type": "string"}, "again": {"type": "boolean"}}}
     - name: camera_security
       description: "Security mode on or off (e.g. a routine when everybody has left the office, off when someone is back): while it is on, when the camera sees someone come, a photo goes to the album \"security\" and you are told what it shows."
       input_schema: {"type": "object", "properties": {"mode": {"type": "string", "enum": ["on", "off"]}}, "required": ["mode"]}
@@ -34,10 +34,11 @@ module:                         # a WASM module in Nina's own process, on her co
     - name: camera_album
       description: "The photos kept in your album, newest first: each its album, when and its file (never the picture). album: one album only, or leave it out."
       input_schema: {"type": "object", "properties": {"album": {"type": "string"}}}
-web: web/cards.json             # its card: the photo just taken, on her side page (camera_photo brings it up), with
-                                # the person's Delete or Upload to Google Photos
+web: web/cards.json             # its card (nina-live docs/design/plugin-cards.md): on her Home page collapsed (the
+                                # photo's thumbnail); large over her face when camera_photo runs, with Delete or Upload
 config:                         # her Settings' card for this plugin (strings; NINA_PLUGIN_CONFIG)
   - {key: camera, label: "Nina may use the camera", kind: switch, default: "off", help: "off: she uses the camera for motion only; on: she may look (in words only) and take photos for her album with the person's yes"}
   - {key: security, label: "Security mode", kind: switch, default: "off", help: "on: when the camera sees someone come, a photo goes to the album \"security\"; a routine can switch it too"}
   - {key: security_every, label: "Security photos at most every (minutes)", kind: text, default: "10"}
+  - {key: album, label: "Her photos' album", kind: text, default: "Nina Photos", help: "where the photos you say yes to are kept: her album of this name on the device, and in Google Photos when you upload one from the camera card"}
   - {key: model, label: "Gemini model, tried first", kind: text, help: "empty: her tasks' models in order (Settings: gemini-4-hydrogen, then the Flash ones), the next when one refuses; or a model of your own, tried before them"}

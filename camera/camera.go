@@ -31,6 +31,7 @@ type G struct {
 	every    time.Duration
 	model    string // its setting: a model tried before hers ("" none)
 	shown    string // the photo on her camera card ("" none)
+	myAlbum  string // its setting: her album's name, here and in Google Photos ("Nina Photos")
 	photoAt  time.Time
 	lastFile string // the last camera_photo's, and when
 
@@ -48,7 +49,7 @@ const (
 
 // New is the plugin, its settings read (NINA_PLUGIN_CONFIG: camera, security, security_every, model).
 func New(h Host) *G {
-	g := &G{H: h, every: 10 * time.Minute}
+	g := &G{H: h, every: 10 * time.Minute, myAlbum: "Nina Photos"}
 	if c := h.Env("NINA_PLUGIN_CONFIG"); c != "" && c != "null" {
 		d := doc{h, []byte(c)}
 		g.allowed = yes(d.s("camera"))
@@ -58,6 +59,9 @@ func New(h Host) *G {
 		}
 		if m := strings.TrimSpace(d.s("model")); m != "" {
 			g.model = m
+		}
+		if a := oneLine(d.s("album")); a != "" && fileWord(a) != "" {
+			g.myAlbum = a
 		}
 	}
 	if n, _ := h.DataGet("security", valBuf[:]); n > 0 { // set by a routine since (camera_security): kept over a restart
@@ -216,10 +220,11 @@ func (g *G) photo(album, name string, again bool) (string, error) {
 	if !g.allowed {
 		return "", errOff
 	}
-	album = fileWord(album)
-	if album == "" || strings.EqualFold(album, "album") {
-		album = photosAlbum
+	title := oneLine(album) // the album as named: hers (its setting) unless another is named (a visitor's: the visitor form's)
+	if fileWord(title) == "" || strings.EqualFold(title, "album") {
+		title = g.myAlbum
 	}
+	album = fileWord(title)
 	at, _ := g.clock()
 	if !again && g.lastFile != "" && strings.HasPrefix(g.lastFile, album+"__") && at.Sub(g.photoAt) >= 0 && at.Sub(g.photoAt) < repeatWithin {
 		return "A photo was taken just now (" + g.lastFile + "), it is on your camera card: no other taken. If the person asks for another, call camera_photo with again: true", nil
@@ -235,14 +240,14 @@ func (g *G) photo(album, name string, again bool) (string, error) {
 	if _, err := g.query("camera shot " + file); err != nil {
 		return "", err
 	}
-	if err := g.H.DataSet(file+dcExt, dcRecord(file, albumTitle(album), at)); err != nil {
+	if err := g.H.DataSet(file+dcExt, dcRecord(file, title, at)); err != nil {
 		g.H.Log("camera_photo: its record not kept: " + err.Error())
 	}
 	shown := g.show(file)
-	g.index(file, album, at, "")
+	g.index(file, title, at, "")
 	g.photoAt, g.lastFile = at, file
-	g.H.Tell("plugin_event", obj("kind", "camera_photo", "data=", string(obj("file", file, "album", albumTitle(album))))) // her panel streams data's fields
-	s := "The photo is taken and kept in your album \"" + albumTitle(album) + "\" as " + file
+	g.H.Tell("plugin_event", obj("kind", "camera_photo", "data=", string(obj("file", file, "album", title)))) // her panel streams data's fields
+	s := "The photo is taken and kept in your album \"" + title + "\" as " + file
 	if shown {
 		s += "; it is on your camera card now, where the person can delete it or upload it to Google Photos"
 	}
@@ -282,7 +287,7 @@ func (g *G) album(which string) (string, error) {
 	k := 0
 	for i := len(lines) - 1; i >= 0 && k < 30; i-- {
 		f := strings.SplitN(lines[i], "\t", 4)
-		if len(f) < 4 || which != "" && f[1] != which {
+		if len(f) < 4 || which != "" && fileWord(f[1]) != which {
 			continue
 		}
 		b.WriteString(f[2] + " " + f[1] + ": " + f[0])

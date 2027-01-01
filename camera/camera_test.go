@@ -510,3 +510,29 @@ func TestAgainTakesAnother(t *testing.T) {
 		t.Fatalf("another asked: %q %v shots %d", s, err, f.shots)
 	}
 }
+
+// Her album is the person's setting (the user, 2027-01-01: "settings card for camera for user to choose the folder
+// where to store the Nina photos"): a photo with no album named goes there, in Google Photos under the same title;
+// one named (a visitor's, the visitor form's setting) goes to its own.
+func TestHerAlbumIsTheSetting(t *testing.T) {
+	f := newFake(t, `{"camera": "on", "album": "Family photos"}`)
+	g := New(f)
+	g.Photos = "https://photos.test"
+	s, _ := g.Tool("camera_photo", []byte(`{}`))
+	file := "Family_photos__2026-12-31_100000.jpg"
+	if !strings.Contains(s, `album "Family photos" as `+file) {
+		t.Fatalf("%q", s)
+	}
+	if st, b := g.UI("POST", "/ui/upload", []byte(`{"file": "`+file+`"}`)); st != 200 || !strings.Contains(string(b), `"album":"Family photos"`) {
+		t.Fatalf("%d %s", st, b)
+	}
+	if _, ok := f.galbums["Family photos"]; !ok {
+		t.Fatalf("albums %v", f.galbums)
+	}
+	if s, _ := g.Tool("camera_photo", []byte(`{"album": "Reception visitors", "name": "visitor_form_Ada_2027-01-01"}`)); !strings.Contains(s, `album "Reception visitors" as Reception_visitors__visitor_form_Ada_2027-01-01.jpg`) {
+		t.Fatalf("a named album: %q", s)
+	}
+	if l, _ := g.Tool("camera_album", []byte(`{"album": "Family photos"}`)); !strings.Contains(l, "Family photos: "+file) || strings.Contains(l, "visitor") {
+		t.Fatalf("its album: %q", l)
+	}
+}
