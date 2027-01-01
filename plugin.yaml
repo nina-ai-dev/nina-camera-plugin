@@ -8,12 +8,13 @@ name: camera
 kind: endpoints                 # no Metis domain of its own: tools her rules admit, her Gemini key, the device's camera
 category: skills/home
 targets: [android]              # the devices it is deployed on (nina-live market/targets.go): Nina Pocket's camera
-version: 0.1.6
+version: 0.1.7
 line: "the camera, when you allow it: she is told what it sees in words (never a picture, never a face); photos for her album with the person's yes; a security mode while everybody is away"
 module:                         # a WASM module in Nina's own process, on her contract (nina-live wasmplug/ABI.md;
   wasm: nina-camera.wasm        # cmd/nina-camera, package camera): host camera, Nina-Body-File, token gemini
   mcp: true
-  signin: [gemini]              # her Gemini key (token gemini): the scene told in words
+  signin: [gemini, google]      # her Gemini key (token gemini): the scene told in words; her Google sign-in (token
+                                # google): her card's Upload into Google Photos (the Photos service in her Google card)
   tools:
     - name: camera_scene
       read: true                # her voice's own read: answered in her turn (at most ~10 s), no task
@@ -33,7 +34,8 @@ module:                         # a WASM module in Nina's own process, on her co
     - name: camera_album
       description: "The photos kept in your album, newest first, each with what it shows in words (never the picture). album: one album only, or leave it out."
       input_schema: {"type": "object", "properties": {"album": {"type": "string"}}}
-web: web/cards.json             # its card: the photo just taken, on her side page (camera_photo brings it up)
+web: web/cards.json             # its card: the photo just taken, on her side page (camera_photo brings it up), with
+                                # the person's Delete or Upload to Google Photos
 config:                         # her Settings' card for this plugin (strings; NINA_PLUGIN_CONFIG)
   - {key: camera, label: "Nina may use the camera", kind: switch, default: "off", help: "off: she uses the camera for motion only; on: she may look (in words only) and take photos for her album with the person's yes"}
   - {key: security, label: "Security mode", kind: switch, default: "off", help: "on: when the camera sees someone come, a photo goes to the album \"security\"; a routine can switch it too"}

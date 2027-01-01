@@ -40,3 +40,10 @@ what became of them, waiting at most about ten seconds for the words (each Gemin
 taken is on her camera card (`web/`), served by her panel at `/plugin-shown/camera.jpg` to her household's screens
 only; her events carry its file, album and words, never the picture. Needs nina-live with voice deeds and `camera
 show` (ce03fe7, cea3f5a).
+
+On the card the person decides over the photo: **Delete** removes it from her album (and the card), so she can take
+another; **Upload to Google Photos** puts it into her Google Photos album of the same name (made by her the first
+time: Google lets an app add only to albums it made), on her own Google sign-in (`token google`; the Photos service
+switched on in her Google card). The picture goes to Google from her data folder as the request's body, never
+through the module or her events. One "take my photo" is one photo: a second `camera_photo` for the same album within
+15 s takes none and says the first is on the card.

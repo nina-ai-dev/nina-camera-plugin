@@ -27,6 +27,11 @@ type fake struct {
 	env      map[string]string
 	now      time.Time
 	key      string
+	// Google Photos
+	gforbid  bool              // the Photos service not granted (403)
+	galbums  map[string]string // title → id
+	gitems   []string          // album id + " " + file name
+	gbodies  []string          // each upload's body file
 }
 
 func newFake(t *testing.T, cfg string) *fake {
@@ -36,6 +41,9 @@ func newFake(t *testing.T, cfg string) *fake {
 
 func (f *fake) HTTP(req, out []byte) (int, int, error) {
 	head, body, _ := strings.Cut(string(req), "\n\n")
+	if strings.Contains(strings.SplitN(head, "\n", 2)[0], "https://photos.test/") {
+		return f.photos(head, body, out)
+	}
 	if !strings.Contains(head, "Nina-Body-File: ") || !strings.Contains(body, `"data":"{{file}}"`) || !strings.Contains(head, "x-goog-api-key: "+f.key) {
 		f.t.Errorf("a Gemini request without its still or key: %q", head)
 	}
@@ -56,6 +64,59 @@ func (f *fake) HTTP(req, out []byte) (int, int, error) {
 	}
 	b, _ := json.Marshal(map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"parts": []any{map[string]any{"text": f.scene()}}}}}})
 	return 200, copy(out, b), nil
+}
+
+// photos: a fake Google Photos Library API (albums, uploads, mediaItems:batchCreate) on the token ya29-test.
+func (f *fake) photos(head, body string, out []byte) (int, int, error) {
+	if !strings.Contains(head, "Authorization: Bearer ya29-test") {
+		return 401, copy(out, `{"error":{"message":"no token"}}`), nil
+	}
+	if f.gforbid {
+		return 403, copy(out, `{"error":{"message":"Request had insufficient authentication scopes."}}`), nil
+	}
+	if f.galbums == nil {
+		f.galbums = map[string]string{}
+	}
+	line := strings.SplitN(head, "\n", 2)[0]
+	switch {
+	case strings.HasPrefix(line, "GET https://photos.test/albums"):
+		var l []any
+		for t, id := range f.galbums {
+			l = append(l, map[string]any{"id": id, "title": t})
+		}
+		b, _ := json.Marshal(map[string]any{"albums": l})
+		return 200, copy(out, b), nil
+	case line == "POST https://photos.test/albums":
+		var v struct{ Album struct{ Title string } }
+		json.Unmarshal([]byte(body), &v)
+		id := "alb-" + v.Album.Title
+		f.galbums[v.Album.Title] = id
+		return 200, copy(out, `{"id":"`+id+`"}`), nil
+	case line == "POST https://photos.test/uploads":
+		i := strings.Index(head, "Nina-Body-File: ")
+		if i < 0 || body != "" || !strings.Contains(head, "X-Goog-Upload-Protocol: raw") {
+			f.t.Errorf("an upload without its file as the body: %q", head)
+		}
+		file, _, _ := strings.Cut(head[i+16:], "\n")
+		if _, ok := f.files[file]; !ok {
+			return 0, 0, errors.New("its file " + file + ": none")
+		}
+		f.gbodies = append(f.gbodies, file)
+		return 200, copy(out, "upl-"+file), nil
+	case line == "POST https://photos.test/mediaItems:batchCreate":
+		var v struct {
+			AlbumID       string
+			NewMediaItems []struct{ SimpleMediaItem struct{ UploadToken, FileName string } }
+		}
+		json.Unmarshal([]byte(body), &v)
+		it := v.NewMediaItems[0].SimpleMediaItem
+		if it.UploadToken != "upl-"+it.FileName {
+			f.t.Errorf("batchCreate with a wrong token: %q", body)
+		}
+		f.gitems = append(f.gitems, v.AlbumID+" "+it.FileName)
+		return 200, copy(out, `{"newMediaItemResults":[{"status":{"message":"Success"}}]}`), nil
+	}
+	return 404, copy(out, `{"error":{"message":"no such call"}}`), nil
 }
 
 func (f *fake) JSON(d []byte, path string, out []byte) (int, error) {
@@ -90,6 +151,9 @@ func (f *fake) JSON(d []byte, path string, out []byte) (int, error) {
 func (f *fake) Token(spec string, out []byte) (int, error) {
 	if spec == "gemini models" {
 		return copy(out, "gemini-4-hydrogen,gemini-3.5-flash,gemini-3.8-flash"), nil
+	}
+	if spec == "google" || spec == "google renew" {
+		return copy(out, "ya29-test"), nil
 	}
 	if spec != "gemini" {
 		return 0, errors.New("no sign-in " + spec)
@@ -322,5 +386,64 @@ func TestHerVoiceWaitsBounded(t *testing.T) {
 	f.files[sceneFile] = "jpeg"
 	if _, err := g.describe(sceneFile, 0); err == nil || len(f.asked) < 3 {
 		t.Fatalf("unbounded: %v asked %v", err, f.asked)
+	}
+}
+
+// Her camera card's choice (the user, 2027-01-01: "delete this photo and take another one, or upload it to album"):
+// Upload puts the photo it shows into her Google Photos album of the same name (made the first time, found after),
+// the picture as the request's body from her data folder; Delete removes it from her album and from the card.
+// CONTROL: a photo not on the card is refused; without the Photos permission the card says what to switch on.
+func TestHerCardDeletesOrUploads(t *testing.T) {
+	f := newFake(t, `{"camera": "on"}`)
+	g := New(f)
+	g.Photos = "https://photos.test"
+	if _, err := g.Tool("camera_photo", []byte(`{"album": "friends", "name": "Bo"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if st, b := g.UI("POST", "/ui/upload", []byte(`{"file": "friends__Al.jpg"}`)); st != 409 || !strings.Contains(string(b), "no longer on the card") {
+		t.Fatalf("another photo uploaded: %d %s", st, b)
+	}
+	f.gforbid = true
+	if st, b := g.UI("POST", "/ui/upload", []byte(`{"file": "friends__Bo.jpg"}`)); st != 502 || !strings.Contains(string(b), "switch on Photos") {
+		t.Fatalf("no permission: %d %s", st, b)
+	}
+	f.gforbid = false
+	st, b := g.UI("POST", "/ui/upload", []byte(`{"file": "friends__Bo.jpg"}`))
+	if st != 200 || !strings.Contains(string(b), `"uploaded":true`) || strings.Join(f.gitems, ",") != "alb-friends friends__Bo.jpg" || strings.Join(f.gbodies, ",") != "friends__Bo.jpg" {
+		t.Fatalf("upload: %d %s items %v", st, b, f.gitems)
+	}
+	g.UI("POST", "/ui/upload", []byte(`{"file": "friends__Bo.jpg"}`)) // twice: once in Google Photos
+	if len(f.gitems) != 1 || len(f.galbums) != 1 {
+		t.Fatalf("uploaded again: %v %v", f.gitems, f.galbums)
+	}
+	if g2 := New(f); g2.shown != "friends__Bo.jpg" {
+		t.Fatalf("her card's photo lost over a restart: %q", g2.shown)
+	}
+	st, b = g.UI("POST", "/ui/delete", []byte(`{"file": "friends__Bo.jpg"}`))
+	if st != 200 || f.shown != "" || strings.Contains(f.files["album.idx"], "friends__Bo.jpg") || !strings.Contains(string(b), "Deleted") {
+		t.Fatalf("delete: %d %s shown %q", st, b, f.shown)
+	}
+	if _, ok := f.files["friends__Bo.jpg"]; ok {
+		t.Fatal("its file kept")
+	}
+}
+
+// One "take my photo", one photo (2027-01-01: three calls, two photos, the third refused and "not taken" said): a
+// second call within repeatWithin takes none and says the first is on the card. CONTROL: later, another is taken.
+func TestOnePhotoNotThree(t *testing.T) {
+	f := newFake(t, `{"camera": "on"}`)
+	g := New(f)
+	s, _ := g.Tool("camera_photo", []byte(`{"album": "friends"}`))
+	if !strings.Contains(s, "do not call camera_photo again") {
+		t.Fatalf("no word against a repeat: %q", s)
+	}
+	f.now = f.now.Add(5 * time.Second)
+	s, err := g.Tool("camera_photo", []byte(`{"album": "friends"}`))
+	if err != nil || f.shots != 1 || !strings.Contains(s, "taken just now") {
+		t.Fatalf("a second photo: %q %v shots %d", s, err, f.shots)
+	}
+	f.now = f.now.Add(repeatWithin)
+	if _, err := g.Tool("camera_photo", []byte(`{"album": "friends"}`)); err != nil || f.shots != 2 {
+		t.Fatalf("another later: %v shots %d", err, f.shots)
 	}
 }

@@ -25,11 +25,14 @@ import (
 type G struct {
 	H        Host
 	Gemini   string // Gemini's REST ("": Google's; tests: a fake's)
+	Photos   string // Google Photos' Library API ("": Google's; tests: a fake's)
 	allowed  bool   // the person turned the camera on in its settings
 	security bool   // security mode on
 	every    time.Duration
 	model    string // its setting: a model tried before hers ("" none)
 	shown    string // the photo on her camera card ("" none)
+	photoAt  time.Time
+	lastFile string // the last camera_photo's, and when
 
 	lastLook  time.Time // the motion watch last asked
 	handled   int64     // the motion watch's change already looked at (unix ms)
@@ -56,6 +59,9 @@ func New(h Host) *G {
 		if m := strings.TrimSpace(d.s("model")); m != "" {
 			g.model = m
 		}
+	}
+	if n, _ := h.DataGet("shown", valBuf[:]); n > 0 {
+		g.shown = string(valBuf[:n])
 	}
 	if n, _ := h.DataGet("security", valBuf[:]); n > 0 { // set by a routine since (camera_security): kept over a restart
 		g.security = string(valBuf[:n]) == "on"
@@ -215,6 +221,9 @@ func (g *G) photo(album, name string) (string, error) {
 		album = "album"
 	}
 	at, _ := g.clock()
+	if g.lastFile != "" && strings.HasPrefix(g.lastFile, album+"__") && at.Sub(g.photoAt) >= 0 && at.Sub(g.photoAt) < repeatWithin {
+		return "A photo was taken just now (" + g.lastFile + "), it is on your camera card: no other taken. Do not call camera_photo again for this; if they want another, they will say so", nil
+	}
 	base := fileWord(name)
 	if base == "" {
 		base = at.Format("2006-01-02_150405")
@@ -232,17 +241,18 @@ func (g *G) photo(album, name string) (string, error) {
 		g.H.Log("camera_photo: kept, its scene not told: " + err.Error())
 	}
 	g.index(file, album, at, scene)
+	g.photoAt, g.lastFile = at, file
 	g.H.Tell("plugin_event", obj("kind", "camera_photo", "file", file, "album", album, "scene", oneLine(scene)))
 	s := "The photo is taken and kept in your album \"" + album + "\" as " + file
 	if shown {
-		s += "; it is on your camera card now"
+		s += "; it is on your camera card now, where the person can delete it or upload it to Google Photos"
 	}
 	if scene != "" {
 		s += ". It shows: " + oneLine(scene)
 	} else {
 		s += ". What it shows could not be told just now"
 	}
-	return s, nil
+	return s + ". One photo is taken: do not call camera_photo again for this", nil
 }
 
 // setSecurity: security mode on or off (a routine's: everybody has left the office).
@@ -302,6 +312,7 @@ func (g *G) show(file string) bool {
 		return false
 	}
 	g.shown = file
+	g.H.DataSet("shown", []byte(file)) // her card's photo over a restart
 	return true
 }
 
@@ -317,6 +328,7 @@ func (g *G) forget(file string) (string, error) {
 			if g.shown == file {
 				g.query("camera show")
 				g.shown = ""
+				g.H.DataSet("shown", nil)
 			}
 			lines = append(lines[:i], lines[i+1:]...)
 			if err := g.H.DataSet("album.idx", []byte(strings.Join(lines, "\n"))); err != nil {
@@ -499,11 +511,17 @@ func ascii(r rune) rune {
 	return 'x'
 }
 
-// UI: no card of its own yet; its album's list for her screens (GET /ui/album).
+// UI: her camera card's calls (plugin_call): its state (/ui/card), its Delete and Upload (/ui/delete, /ui/upload
+// {"file"}); its album's list (/ui/album).
 func (g *G) UI(method, path string, body []byte) (int, []byte) {
-	if path == "/ui/album" {
+	switch path {
+	case "/ui/album":
 		s, _ := g.album("")
 		return 200, obj("album", s)
+	case "/ui/card":
+		return 200, g.card("", "")
+	case "/ui/delete", "/ui/upload":
+		return g.cardChoice(path, body)
 	}
 	return 404, obj("error", "no such page")
 }
